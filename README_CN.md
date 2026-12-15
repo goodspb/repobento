@@ -1,4 +1,4 @@
-# repobento
+# Repobento
 
 [![CI](https://img.shields.io/github/actions/workflow/status/goodspb/repobento/ci.yml?branch=main&label=CI)](https://github.com/goodspb/repobento/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/goodspb/repobento)](https://github.com/goodspb/repobento/releases)
@@ -40,6 +40,14 @@
 brew install goodspb/tap/repobento
 ```
 
+**mise**：
+
+```sh
+mise use -g github:goodspb/repobento
+```
+
+**Linux 安装包**：每个 [GitHub release](https://github.com/goodspb/repobento/releases) 都附带 amd64 和 arm64 的 `.deb`、`.rpm` 和 `.apk` 包，例如 `sudo dpkg -i repobento_*_amd64.deb`。
+
 **预编译包**：每个 [GitHub release](https://github.com/goodspb/repobento/releases) 都附带 macOS 和 Linux（amd64 和 arm64）的压缩包。解压后把 `rbo` 放到 `PATH` 中即可。
 
 **从源码安装**（需要 Go 1.25 或更高版本）：
@@ -47,6 +55,8 @@ brew install goodspb/tap/repobento
 ```sh
 go install github.com/goodspb/repobento/cmd/rbo@latest
 ```
+
+**Windows**：请在 [WSL](https://learn.microsoft.com/windows/wsl/) 中使用 repobento，用上面任意一种 Linux 安装方式安装，编程 Agent 也在 WSL 中运行。仓库请放在 WSL 自己的文件系统里（例如 `~/code`），不要放在 `/mnt/c` 下，后者慢得多。在 WSL 中运行 `code team.code-workspace`，VS Code 会通过 WSL 扩展打开工作区。目前还不支持原生 Windows。
 
 命令名是 `rbo`。
 

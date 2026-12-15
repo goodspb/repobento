@@ -21,7 +21,28 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
-      - README.md
+      - README*.md
+
+# Linux packages (deb, rpm, apk), attached to each release. They install
+# rbo to /usr/bin; no package repository is hosted.
+nfpms:
+  - id: packages
+    ids: [rbo]
+    package_name: repobento
+    file_name_template: "{{ .ConventionalFileName }}"
+    formats: [deb, rpm, apk]
+    vendor: goodspb
+    maintainer: goodspb
+    homepage: https://github.com/goodspb/repobento
+    description: Mix and match local repositories into shareable workspaces for coding agents
+    license: MIT
+    section: devel
+    recommends: [git]
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/repobento/copyright
+        file_info:
+          mode: 0644
 
 checksum:
   name_template: checksums.txt

@@ -1,4 +1,4 @@
-# repobento
+# Repobento
 
 [![CI](https://img.shields.io/github/actions/workflow/status/goodspb/repobento/ci.yml?branch=main&label=CI)](https://github.com/goodspb/repobento/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/goodspb/repobento)](https://github.com/goodspb/repobento/releases)
@@ -40,6 +40,14 @@ API、フロントエンド、それらが共有するライブラリを 1 つ�
 brew install goodspb/tap/repobento
 ```
 
+**mise**：
+
+```sh
+mise use -g github:goodspb/repobento
+```
+
+**Linux パッケージ**：amd64 と arm64 向けの `.deb`、`.rpm`、`.apk` パッケージを各 [GitHub release](https://github.com/goodspb/repobento/releases) に添付しています。例：`sudo dpkg -i repobento_*_amd64.deb`。
+
 **ビルド済みアーカイブ**：macOS と Linux（amd64 と arm64）向けのアーカイブを各 [GitHub release](https://github.com/goodspb/repobento/releases) に添付しています。展開して `rbo` を `PATH` に置いてください。
 
 **ソースから**（Go 1.25 以降が必要）：
@@ -47,6 +55,8 @@ brew install goodspb/tap/repobento
 ```sh
 go install github.com/goodspb/repobento/cmd/rbo@latest
 ```
+
+**Windows**：repobento は [WSL](https://learn.microsoft.com/windows/wsl/) の中で使ってください。上記のいずれかの Linux 向けの方法でインストールし、コーディングエージェントも WSL 内で動かします。リポジトリは `/mnt/c` 以下ではなく、WSL のファイルシステム（例：`~/code`）に置いてください。`/mnt/c` はかなり遅くなります。WSL から `code team.code-workspace` を実行すると、VS Code の WSL 拡張機能経由でワークスペースが開きます。ネイティブの Windows にはまだ対応していません。
 
 コマンド名は `rbo` です。
 

@@ -1,4 +1,4 @@
-# repobento
+# Repobento
 
 [![CI](https://img.shields.io/github/actions/workflow/status/goodspb/repobento/ci.yml?branch=main&label=CI)](https://github.com/goodspb/repobento/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/goodspb/repobento)](https://github.com/goodspb/repobento/releases)
@@ -40,6 +40,14 @@ Real work often spans several repositories, and coding agents are set up one rep
 brew install goodspb/tap/repobento
 ```
 
+**mise**:
+
+```sh
+mise use -g github:goodspb/repobento
+```
+
+**Linux packages**: `.deb`, `.rpm` and `.apk` packages for amd64 and arm64 are attached to every [GitHub release](https://github.com/goodspb/repobento/releases), for example `sudo dpkg -i repobento_*_amd64.deb`.
+
 **Prebuilt archives** for macOS and Linux (amd64 and arm64) are attached to every [GitHub release](https://github.com/goodspb/repobento/releases). Extract the archive and put `rbo` on your `PATH`.
 
 **From source** (requires Go 1.25 or later):
@@ -47,6 +55,8 @@ brew install goodspb/tap/repobento
 ```sh
 go install github.com/goodspb/repobento/cmd/rbo@latest
 ```
+
+**Windows**: use repobento inside [WSL](https://learn.microsoft.com/windows/wsl/), installed with any of the Linux options above, and run your coding agents there too. Keep your repositories in the WSL file system (for example `~/code`) rather than under `/mnt/c`, which is much slower. Running `code team.code-workspace` from WSL opens the workspace in VS Code through its WSL extension. Native Windows is not supported yet.
 
 The command is `rbo`.
 

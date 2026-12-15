@@ -54,7 +54,7 @@ Data flow for `scan`: `config.Load` → `scanner.FindRepos` → `extract.All` (w
 ## CI and releases
 
 - `.github/workflows/ci.yml` runs on pushes to main and on PRs: `go mod tidy -diff`, gofmt, vet, staticcheck and `go test -race` on Linux with Go 1.25.x (the go.mod minimum) and stable, and on macOS with stable only (macOS runners queue for a long time). Keep `go.mod`'s `go` line and the matrix in sync.
-- Pushing a `v*` tag runs `.github/workflows/release.yml`: CI first, then GoReleaser (`.goreleaser.yaml`) builds `rbo` for darwin/linux × amd64/arm64, publishes the GitHub release and pushes the cask to `goodspb/homebrew-tap` (secret `HOMEBREW_TAP_TOKEN`).
+- Pushing a `v*` tag runs `.github/workflows/release.yml`: CI first, then GoReleaser (`.goreleaser.yaml`) builds `rbo` for darwin/linux × amd64/arm64 (plus deb/rpm/apk packages through `nfpms`), publishes the GitHub release and pushes the cask to `goodspb/homebrew-tap` (secret `HOMEBREW_TAP_TOKEN`).
 - Homebrew distribution uses `homebrew_casks` (GoReleaser's `brews` is deprecated). Binaries are unsigned, so the cask strips the macOS quarantine attribute in a post-install step.
 - Validate config changes locally with `goreleaser check` and `goreleaser release --snapshot --clean` (output goes to the git-ignored `dist/`).
 
