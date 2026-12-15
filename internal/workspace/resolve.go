@@ -17,6 +17,7 @@ const (
 	StatusByName    Status = "by-name"   // entry has no remote; matched by project name
 	StatusMissing   Status = "missing"   // nothing on this machine
 	StatusAmbiguous Status = "ambiguous" // several local checkouts share the remote
+	StatusWorktree  Status = "worktree"  // a task worktree made by `rbo worktree add`
 )
 
 // Resolution is the outcome for one manifest entry.

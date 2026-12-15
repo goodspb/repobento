@@ -19,7 +19,7 @@ func TestEnsureGitignore(t *testing.T) {
 			"only missing lines; unslashed counts",
 			"CLAUDE.local.md\n/repobento.local.toml\n",
 			"CLAUDE.local.md\n/repobento.local.toml\n\n" + gitignoreHeader + "\n" +
-				"/.claude/settings.local.json\n/.claude/repobento-sync.json\n/team.code-workspace\n",
+				"/.claude/settings.local.json\n/.claude/repobento-sync.json\n/team.code-workspace\n/.worktrees/\n",
 		},
 	}
 	for _, tt := range tests {

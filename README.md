@@ -11,7 +11,7 @@
 
 Bundle an API, its frontend and the library they share into one workspace. Open it as one Claude Code session or one VS Code window, commit it, and every teammate gets the same workspace pointed at their own checkouts.
 
-![Alice bundles two repos into a workspace; Bob syncs it to his own checkouts and opens it in VS Code](demo/demo.gif)
+![Alice bundles two repos into a workspace; Bob syncs it to his own checkouts, opens it in VS Code, then runs two tasks at once in worktrees](demo/demo.gif)
 
 ## Why
 
@@ -19,7 +19,8 @@ Real work often spans several repositories, and coding agents are set up one rep
 
 | | Without repobento | With repobento |
 |---|---|---|
-| **Working across repos** | Open one repo, then add the others by path and explain them again in every session | `rbo init` bundles any set of local repos; one agent session or editor window sees them all |
+| **Working across repos** | Add folders by hand in every session, or move the repos into one big folder | `rbo init` bundles any set of local repos where they are; one agent session or editor window sees them all |
+| **Parallel tasks** | Copy every repo into a new folder per task (slow, or impossible for large projects), or do one task at a time | `rbo worktree add <task>` puts every repo on the task's branch in git worktrees: one folder and one agent session per task |
 | **Sharing the setup** | Absolute paths in `CLAUDE.md`, settings and `.code-workspace` files only work on your machine | The workspace names projects by git remote; `rbo sync` resolves each teammate's own checkouts |
 | **Project docs** | Claude Code does not load `CLAUDE.md` from additional directories, so the agent never sees them | The workspace lists every project with its stack, summary and docs, for the agent to read when it needs them |
 | **Finding projects** | "Where did I clone that?" | `rbo scan` indexes every local repo, and `rbo install` points Claude Code, Codex and Gemini CLI at the index |
@@ -103,6 +104,35 @@ Projects missing from this machine are reported with a `git clone` suggestion. r
 
 **Git.** Each project stays an independent repository in its own location. Pulls, commits and branch switches show up in the workspace immediately, because it points at your checkouts and pins no versions. Run `sync` again only when a project moves or the manifest changes.
 
+## Parallel tasks
+
+Working on two features at once across several repositories usually means copying each repository per task. `rbo worktree` gives each task its own folder of [git worktrees](https://git-scm.com/docs/git-worktree) instead:
+
+```sh
+rbo worktree add feat-refund              # a worktree of every project, on new branch feat-refund
+rbo worktree add fix-login -p acme-web    # a worktree of acme-web only; the others stay read-only references
+cd .worktrees/feat-refund && claude       # one agent session per task
+rbo worktree list                         # branch and uncommitted changes of each worktree
+rbo worktree remove feat-refund           # branches are kept
+```
+
+```
+~/team/
+  repobento.toml  CLAUDE.md
+  .worktrees/                    git-ignored
+    feat-refund/
+      CLAUDE.local.md            this task's paths
+      feat-refund.code-workspace
+      acme-api/                  worktree on feat-refund
+      acme-web/                  worktree on feat-refund
+```
+
+- **Fast and small.** Worktrees share each repository's objects, so a task takes seconds and little disk space, even for large projects.
+- **Branches.** Your main checkouts stay on their branches. Each worktree needs a branch of its own, because git checks out a branch in only one place: new branches start from each main checkout's `HEAD`; `--base origin/main` picks another start point and `--branch` another name. An existing branch is checked out as it is. Nothing is fetched.
+- **Agent context.** The task's `CLAUDE.local.md` lists its worktrees and tells the agent to work there instead of in the main checkouts. Claude Code started in the task folder still loads the workspace's `CLAUDE.md` from the parent directory.
+- **Safe.** This is the only command that writes to your repositories: it adds worktrees and branches with the `git` binary. If any project fails, `add` removes what it created. `remove` checks everything before deleting anything, and refuses on uncommitted changes, commits on a detached HEAD, an unfinished rebase or merge, a locked worktree, or files you added to the task folder; `--force` discards those. Ignored files such as `node_modules` go with the worktree, as with `git worktree remove`. Branches are never deleted, and neither are other git repositories inside a task, even with `--force`.
+- **Out of the index.** `.worktrees` is hidden, so `rbo scan` never indexes the worktrees.
+
 ## Commands
 
 Workspace commands find the workspace by searching upward from the current directory, or take `-C DIR`.
@@ -115,6 +145,9 @@ Workspace commands find the workspace by searching upward from the current direc
 | `rbo sync` | Matches the projects on this machine and writes the local files. Unchanged files are not rewritten. |
 | `rbo status [--json]` | Shows how each project matched, without writing anything. |
 | `rbo clean` | Removes everything `sync` wrote. The manifest and `CLAUDE.md` stay. |
+| `rbo worktree add <task> [-p NAME]... [--branch B] [--base REF]` | Creates `.worktrees/<task>` with a git worktree of each project (or each `-p` project) on the task's branch, and writes the task's local files. |
+| `rbo worktree list` | Lists tasks with each worktree's branch and number of uncommitted changes. |
+| `rbo worktree remove <task> [--force]` | Removes the task's worktrees and folder. Branches are kept. |
 | `rbo setup` | Finds folders under `~` that contain repositories and lets you choose which to scan. Use `--root DIR` (repeatable) and `--yes` to skip the prompts. Re-running it keeps your `exclude`, `output` and `overrides` settings, and the previous file is saved as `config.toml.bak`. |
 | `rbo scan [dir...]` | Scans the given directories, or the configured roots when none are given, and writes the index. Flags: `--max-depth N`, `-o/--output PATH`. |
 | `rbo refresh` | Same as `rbo scan` with no arguments. |
@@ -229,7 +262,7 @@ go test -race ./...
 go vet ./...
 ```
 
-The README demo is recorded with [vhs](https://github.com/charmbracelet/vhs): run `demo/record.sh`, which works in throwaway home directories. The closing VS Code frame is the screenshot `demo/vs-code.png`; retake it by hand if the workspace layout changes.
+The README demo is recorded with [vhs](https://github.com/charmbracelet/vhs): run `demo/record.sh`, which works in throwaway home directories. The VS Code frame is the screenshot `demo/vs-code.png`; retake it by hand if the workspace layout changes.
 
 Test fixtures live in `testdata/`. Git refuses to track directories named `.git`, so fake repositories store theirs as `dotgit/`, and the test helpers rename it when copying a fixture into a temporary directory.
 

@@ -56,6 +56,17 @@ type state struct {
 
 // Sync writes the machine-local files for the resolved projects.
 func Sync(root, name string, res []Resolution) ([]Change, error) {
+	return syncWith(root, name, renderBlock(res), res)
+}
+
+// SyncTask writes the machine-local files of a task folder made by
+// `rbo worktree add`: entries with StatusWorktree are the task's worktrees,
+// and the others point at their main checkouts.
+func SyncTask(root, task, branch string, res []Resolution) ([]Change, error) {
+	return syncWith(root, task, renderWith(taskIntro(task, branch), res, true), res)
+}
+
+func syncWith(root, name, block string, res []Resolution) ([]Change, error) {
 	st, err := loadState(root)
 	if err != nil {
 		return nil, err
@@ -63,7 +74,7 @@ func Sync(root, name string, res []Resolution) ([]Change, error) {
 	var changes []Change
 	add := func(path string, o Outcome) { changes = append(changes, Change{path, o}) }
 
-	o, err := syncClaudeLocal(root, renderBlock(res))
+	o, err := syncClaudeLocal(root, block)
 	if err != nil {
 		return nil, err
 	}

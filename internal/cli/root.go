@@ -31,7 +31,7 @@ func NewRootCmd(version string) *cobra.Command {
 		&cobra.Group{ID: groupWorkspace, Title: "Workspace commands:"},
 		&cobra.Group{ID: groupIndex, Title: "Project index commands:"},
 	)
-	addToGroup(root, groupWorkspace, a.workspaceCmds()...)
+	addToGroup(root, groupWorkspace, append(a.workspaceCmds(), a.worktreeCmd())...)
 	addToGroup(root, groupIndex, a.setupCmd(), a.scanCmd(), a.refreshCmd(), a.listCmd(), a.showCmd(),
 		a.installCmd(), a.uninstallCmd())
 	root.AddCommand(a.versionCmd())

@@ -11,7 +11,7 @@
 
 把 API、前端和它们共用的库打包成一个工作区，用一个 Claude Code 会话或一个 VS Code 窗口打开。提交之后，每位队友拿到的都是同一个工作区，并且自动指向他们自己机器上的代码目录。
 
-![Alice 把两个仓库打包成工作区；Bob 同步到自己的代码目录，并在 VS Code 中打开](demo/demo.gif)
+![Alice 把两个仓库打包成工作区；Bob 同步到自己的代码目录，在 VS Code 中打开，再用 worktree 同时开发两个需求](demo/demo.gif)
 
 ## 为什么需要它
 
@@ -19,7 +19,8 @@
 
 | | 没有 repobento | 有 repobento |
 |---|---|---|
-| **跨仓库工作** | 先打开一个仓库，再按路径加上其他仓库，每次会话都要重新解释一遍 | `rbo init` 可以组合任意几个本地仓库，一个 Agent 会话或一个编辑器窗口就能看到全部 |
+| **跨仓库工作** | 每次会话都手动添加文件夹，或者干脆把相关仓库都搬进一个大目录 | `rbo init` 原地组合任意几个本地仓库，一个 Agent 会话或一个编辑器窗口就能看到全部 |
+| **并行开发** | 每个需求都把所有仓库复制一份（慢，项目大了根本复制不动），或者只能做完一个再做下一个 | `rbo worktree add <task>` 用 git worktree 把每个仓库切到需求分支：一个需求一个目录、一个 Agent 会话 |
 | **共享配置** | `CLAUDE.md`、设置文件和 `.code-workspace` 里写的是绝对路径，只在你自己的机器上有效 | 工作区按 git remote 引用项目，`rbo sync` 会为每位队友找到他们各自的代码目录 |
 | **项目文档** | Claude Code 不会加载附加目录里的 `CLAUDE.md`，Agent 根本看不到 | 工作区列出每个项目的技术栈、简介和文档，Agent 需要时再去读 |
 | **找项目** | "那个仓库我 clone 到哪儿了？" | `rbo scan` 为所有本地仓库建立索引，`rbo install` 让 Claude Code、Codex 和 Gemini CLI 都能读到这份索引 |
@@ -103,6 +104,35 @@ api = "~/forks/vocab-api"
 
 **Git。** 每个项目仍然是各自位置上独立的仓库。工作区直接指向你的代码目录，不锁定任何版本，所以 pull、commit 和切换分支都会立即在工作区中体现。只有项目搬了位置或清单发生变化时，才需要重新运行 `sync`。
 
+## 并行开发
+
+在多个仓库上同时开发两个需求，通常意味着每个需求都要把仓库复制一份。`rbo worktree` 改为给每个需求建一个由 [git worktree](https://git-scm.com/docs/git-worktree) 组成的目录：
+
+```sh
+rbo worktree add feat-refund              # 为所有项目创建 worktree，检出在新分支 feat-refund
+rbo worktree add fix-login -p acme-web    # 只为 acme-web 创建 worktree，其他项目作为只读参考
+cd .worktrees/feat-refund && claude       # 每个需求一个 Agent 会话
+rbo worktree list                         # 每个 worktree 的分支和未提交改动
+rbo worktree remove feat-refund           # 分支会保留
+```
+
+```
+~/team/
+  repobento.toml  CLAUDE.md
+  .worktrees/                    git-ignored
+    feat-refund/
+      CLAUDE.local.md            this task's paths
+      feat-refund.code-workspace
+      acme-api/                  worktree on feat-refund
+      acme-web/                  worktree on feat-refund
+```
+
+- **快，且不占空间。** worktree 共享各仓库的对象数据，即使是大项目，建一个需求目录也只要几秒，几乎不占额外磁盘。
+- **分支。** 你原来的仓库（主 checkout）保持在原分支上，不会被切换。git 不允许同一个分支同时在两处检出，所以每个 worktree 需要自己的分支：新分支从各主 checkout 的 `HEAD` 创建；`--base origin/main` 可以换起点，`--branch` 可以换分支名。分支已存在时直接检出。不会执行 fetch。
+- **Agent 上下文。** 需求目录里的 `CLAUDE.local.md` 列出本需求的 worktree，并告诉 Agent 在这些路径里修改，而不是主 checkout。在需求目录里启动的 Claude Code 仍会从父目录加载工作区的 `CLAUDE.md`。
+- **安全。** 这是唯一会写入你的仓库的命令：它通过 `git` 命令添加 worktree 和分支。任何一个项目失败，`add` 都会撤销已创建的内容。`remove` 会先检查完所有内容再删除；遇到未提交改动、游离 HEAD 上的提交、未完成的 rebase 或 merge、被锁定的 worktree，或者你自己放进需求目录的文件时会拒绝，`--force` 会丢弃这些内容。被忽略的文件（如 `node_modules`）会随 worktree 一起删除，与 `git worktree remove` 一致。分支永远不会被删除，需求目录里的其他 git 仓库即使加了 `--force` 也不会被删除。
+- **不进索引。** `.worktrees` 是隐藏目录，`rbo scan` 不会把这些 worktree 扫进索引。
+
 ## 命令
 
 工作区命令会从当前目录向上查找工作区，也可以用 `-C DIR` 指定。
@@ -115,6 +145,9 @@ api = "~/forks/vocab-api"
 | `rbo sync` | 在本机匹配项目并写入本地文件。内容没变的文件不会重写。 |
 | `rbo status [--json]` | 显示每个项目的匹配情况，不写入任何文件。 |
 | `rbo clean` | 删除 `sync` 写入的所有内容。清单和 `CLAUDE.md` 保留。 |
+| `rbo worktree add <task> [-p NAME]... [--branch B] [--base REF]` | 创建 `.worktrees/<task>`，为每个项目（或每个 `-p` 指定的项目）在需求分支上建立 git worktree，并写入该需求的本地文件。 |
+| `rbo worktree list` | 列出各个需求，以及每个 worktree 的分支和未提交改动数。 |
+| `rbo worktree remove <task> [--force]` | 删除该需求的 worktree 和目录。分支保留。 |
 | `rbo setup` | 在 `~` 下查找包含仓库的文件夹，让你选择要扫描哪些。用 `--root DIR`（可重复）和 `--yes` 可以跳过交互提示。重复运行会保留你的 `exclude`、`output` 和 `overrides` 设置，旧文件另存为 `config.toml.bak`。 |
 | `rbo scan [dir...]` | 扫描指定目录（未指定时扫描已配置的根目录）并写入索引。参数：`--max-depth N`、`-o/--output PATH`。 |
 | `rbo refresh` | 等同于不带参数的 `rbo scan`。 |
@@ -229,7 +262,7 @@ go test -race ./...
 go vet ./...
 ```
 
-README 中的演示动图用 [vhs](https://github.com/charmbracelet/vhs) 录制：运行 `demo/record.sh`，它在临时的 home 目录中执行。结尾的 VS Code 画面是截图 `demo/vs-code.png`，工作区布局变化时需要手动重新截图。
+README 中的演示动图用 [vhs](https://github.com/charmbracelet/vhs) 录制：运行 `demo/record.sh`，它在临时的 home 目录中执行。其中的 VS Code 画面是截图 `demo/vs-code.png`，工作区布局变化时需要手动重新截图。
 
 测试夹具位于 `testdata/`。Git 不允许跟踪名为 `.git` 的目录，所以假仓库把它存为 `dotgit/`，测试辅助函数在把夹具复制到临时目录时会将其改回 `.git`。
 

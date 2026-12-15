@@ -11,7 +11,7 @@
 
 API、フロントエンド、それらが共有するライブラリを 1 つのワークスペースにまとめ、1 つの Claude Code セッションや 1 つの VS Code ウィンドウで開けます。ワークスペースをコミットすれば、チームメイト全員が同じワークスペースを使え、それぞれのマシン上のチェックアウトが自動で参照されます。
 
-![Alice が 2 つのリポジトリをワークスペースにまとめ、Bob が自分のチェックアウトに同期して VS Code で開く様子](demo/demo.gif)
+![Alice が 2 つのリポジトリをワークスペースにまとめ、Bob が自分のチェックアウトに同期して VS Code で開き、worktree で 2 つのタスクを同時に進める様子](demo/demo.gif)
 
 ## なぜ必要か
 
@@ -19,7 +19,8 @@ API、フロントエンド、それらが共有するライブラリを 1 つ�
 
 | | repobento なし | repobento あり |
 |---|---|---|
-| **複数リポジトリでの作業** | 1 つのリポジトリを開き、他のリポジトリをパスで追加し、セッションのたびに説明し直す | `rbo init` で任意のローカルリポジトリを組み合わせ、1 つのエージェントセッションやエディタウィンドウからすべてを扱える |
+| **複数リポジトリでの作業** | セッションのたびにフォルダを手で追加するか、関連リポジトリを 1 つの大きなフォルダに移す | `rbo init` でローカルリポジトリをその場で組み合わせ、1 つのエージェントセッションやエディタウィンドウからすべてを扱える |
+| **並行開発** | タスクごとに全リポジトリをコピーする（遅く、大きなプロジェクトでは現実的でない）か、1 つずつ順番に片付ける | `rbo worktree add <task>` が git worktree で各リポジトリをタスクのブランチに切り替える。1 タスクに 1 フォルダ、1 エージェントセッション |
 | **設定の共有** | `CLAUDE.md`、設定ファイル、`.code-workspace` に書いた絶対パスは自分のマシンでしか通用しない | ワークスペースはプロジェクトを git remote で参照し、`rbo sync` が各メンバーのチェックアウトを解決する |
 | **プロジェクトのドキュメント** | Claude Code は追加ディレクトリの `CLAUDE.md` を読み込まないため、エージェントの目に入らない | ワークスペースが各プロジェクトの技術スタック、概要、ドキュメントを一覧にし、エージェントは必要なときに読む |
 | **プロジェクトを探す** | 「あのリポジトリ、どこに clone したっけ？」 | `rbo scan` がローカルの全リポジトリをインデックス化し、`rbo install` で Claude Code、Codex、Gemini CLI からそのインデックスを参照できる |
@@ -103,6 +104,35 @@ api = "~/forks/vocab-api"
 
 **Git。** 各プロジェクトは元の場所にある独立したリポジトリのままです。ワークスペースはチェックアウトを直接指し、バージョンを固定しないので、pull、コミット、ブランチの切り替えはすぐにワークスペースに反映されます。`sync` を再実行する必要があるのは、プロジェクトを移動したときかマニフェストを変更したときだけです。
 
+## 並行開発
+
+複数のリポジトリにまたがる 2 つの機能を同時に進めるには、たいていタスクごとにリポジトリをコピーすることになります。`rbo worktree` は代わりに、タスクごとに [git worktree](https://git-scm.com/docs/git-worktree) をまとめたフォルダを作ります：
+
+```sh
+rbo worktree add feat-refund              # 全プロジェクトの worktree を新しいブランチ feat-refund で作成
+rbo worktree add fix-login -p acme-web    # acme-web だけ worktree を作成。他は読み取り専用の参照
+cd .worktrees/feat-refund && claude       # タスクごとに 1 つのエージェントセッション
+rbo worktree list                         # 各 worktree のブランチと未コミットの変更
+rbo worktree remove feat-refund           # ブランチは残る
+```
+
+```
+~/team/
+  repobento.toml  CLAUDE.md
+  .worktrees/                    git-ignored
+    feat-refund/
+      CLAUDE.local.md            this task's paths
+      feat-refund.code-workspace
+      acme-api/                  worktree on feat-refund
+      acme-web/                  worktree on feat-refund
+```
+
+- **速く、軽い。** worktree は各リポジトリのオブジェクトを共有するので、大きなプロジェクトでもタスクの作成は数秒で、ディスクもほとんど使いません。
+- **ブランチ。** 元のリポジトリ（メインチェックアウト）はブランチを切り替えません。git は 1 つのブランチを 1 か所でしかチェックアウトできないため、各 worktree には専用のブランチが必要です。新しいブランチは各メインチェックアウトの `HEAD` から作成します。`--base origin/main` で起点を、`--branch` で名前を変えられます。既存のブランチはそのままチェックアウトします。fetch はしません。
+- **エージェントのコンテキスト。** タスクの `CLAUDE.local.md` はそのタスクの worktree を一覧にし、メインチェックアウトではなくそこで作業するようエージェントに指示します。タスクフォルダで起動した Claude Code は、親ディレクトリにあるワークスペースの `CLAUDE.md` も読み込みます。
+- **安全。** リポジトリに書き込むのはこのコマンドだけで、`git` コマンドで worktree とブランチを追加します。どれか 1 つのプロジェクトで失敗すると、`add` は作成したものを取り消します。`remove` は何かを削除する前にすべてを確認し、未コミットの変更、detached HEAD 上のコミット、途中の rebase や merge、ロックされた worktree、タスクフォルダに自分で置いたファイルがあると拒否します（`--force` で破棄）。`node_modules` などの無視されたファイルは、`git worktree remove` と同じく worktree と一緒に削除されます。ブランチは決して削除せず、タスク内にある他の git リポジトリも `--force` を付けても削除しません。
+- **インデックスに入らない。** `.worktrees` は隠しディレクトリなので、`rbo scan` がこれらの worktree をインデックスに入れることはありません。
+
 ## コマンド
 
 ワークスペース系のコマンドは、カレントディレクトリから上に向かってワークスペースを探します。`-C DIR` で指定することもできます。
@@ -115,6 +145,9 @@ api = "~/forks/vocab-api"
 | `rbo sync` | このマシン上のプロジェクトを照合し、ローカルファイルを書き出します。内容が変わらないファイルは書き換えません。 |
 | `rbo status [--json]` | 各プロジェクトの照合結果を表示します。何も書き込みません。 |
 | `rbo clean` | `sync` が書き出したものをすべて削除します。マニフェストと `CLAUDE.md` は残ります。 |
+| `rbo worktree add <task> [-p NAME]... [--branch B] [--base REF]` | `.worktrees/<task>` を作成し、各プロジェクト（または `-p` で指定したプロジェクト）の git worktree をタスクのブランチで作り、タスクのローカルファイルを書き出します。 |
+| `rbo worktree list` | タスクを一覧表示し、各 worktree のブランチと未コミットの変更数を示します。 |
+| `rbo worktree remove <task> [--force]` | タスクの worktree とフォルダを削除します。ブランチは残ります。 |
 | `rbo setup` | `~` 以下でリポジトリを含むフォルダを探し、どれをスキャンするか選ばせます。`--root DIR`（複数指定可）と `--yes` で対話を省略できます。再実行しても `exclude`、`output`、`overrides` の設定は保持され、以前のファイルは `config.toml.bak` として保存されます。 |
 | `rbo scan [dir...]` | 指定したディレクトリ（省略時は設定済みのルート）をスキャンし、インデックスを書き出します。フラグ：`--max-depth N`、`-o/--output PATH`。 |
 | `rbo refresh` | 引数なしの `rbo scan` と同じです。 |
@@ -229,7 +262,7 @@ go test -race ./...
 go vet ./...
 ```
 
-README のデモは [vhs](https://github.com/charmbracelet/vhs) で録画しています。`demo/record.sh` を実行すると、使い捨てのホームディレクトリ内で録画されます。最後の VS Code の画面はスクリーンショット `demo/vs-code.png` なので、ワークスペースのレイアウトが変わったら手動で撮り直してください。
+README のデモは [vhs](https://github.com/charmbracelet/vhs) で録画しています。`demo/record.sh` を実行すると、使い捨てのホームディレクトリ内で録画されます。途中の VS Code の画面はスクリーンショット `demo/vs-code.png` なので、ワークスペースのレイアウトが変わったら手動で撮り直してください。
 
 テスト用フィクスチャは `testdata/` にあります。Git は `.git` という名前のディレクトリを追跡できないため、偽のリポジトリでは `dotgit/` として保存し、テストヘルパーがフィクスチャを一時ディレクトリにコピーするときに名前を戻します。
 

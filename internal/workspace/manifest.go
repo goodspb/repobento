@@ -24,6 +24,9 @@ const (
 	FileName = "repobento.toml"
 	// LocalFileName holds this machine's path overrides; never committed.
 	LocalFileName = "repobento.local.toml"
+	// WorktreesDir holds the task folders made by `rbo worktree add`. It is
+	// hidden, so `rbo scan` never indexes the worktrees inside it.
+	WorktreesDir = ".worktrees"
 )
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
@@ -83,6 +86,9 @@ func (m Manifest) Validate() error {
 	}
 	return nil
 }
+
+// ValidName reports whether s can name a workspace, project or task.
+func ValidName(s string) bool { return validName.MatchString(s) }
 
 // Find returns the index of the entry called name, or -1.
 func (m Manifest) Find(name string) int {

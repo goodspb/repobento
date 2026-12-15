@@ -16,6 +16,7 @@ func IgnoredPaths(name string) []string {
 		"/" + SettingsFile,
 		"/" + StateFile,
 		"/" + CodeWorkspaceFile(name),
+		"/" + WorktreesDir + "/",
 	}
 }
 

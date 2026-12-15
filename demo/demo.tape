@@ -1,5 +1,5 @@
-# Run through ./record.sh, which builds rbo and the fake home directories,
-# then appends vs-code.png to this recording to make demo.gif.
+# First terminal scene of demo.gif. Run through ./record.sh, which builds rbo
+# and the fake home directories, then appends vs-code.png and worktree.tape.
 Output terminal.mp4
 
 Set Shell "bash"

@@ -17,13 +17,14 @@ go test ./internal/cli -run TestShow  # single test
 ```
 cmd/rbo/main.go       entry point; version injected via -ldflags "-X main.version=..."
 internal/
-  cli/        cobra commands: workspace (init, add, remove, sync, status, clean; top-level), index (setup, scan/refresh, list, show, install/uninstall), version
+  cli/        cobra commands: workspace (init, add, remove, sync, status, clean; top-level), worktree (add, list, remove), index (setup, scan/refresh, list, show, install/uninstall), version
   config/     config.toml: load/validate/encode, overrides (ApplyOverrides)
   scanner/    repo discovery (FindRepos) and setup's home-dir candidates
   extract/    per-repo metadata: summary (Markdown paragraph parsing), stack, git
   render/     Markdown index, grouped entries, projects.json read/write
   install/    marker block upsert/remove, agent target resolution, file ops
   workspace/  shareable workspaces: manifest, remote matching, JSONC text edits, sync/clean
+  worktree/   parallel tasks: per-task folders of git worktrees under <workspace>/.worktrees (runs the git binary)
   project/    the Project struct shared by everything
   pathutil/   "~" expand/contract, IsWithin
   fsutil/     atomic writes, .bak backups
@@ -35,18 +36,18 @@ Data flow for `scan`: `config.Load` → `scanner.FindRepos` → `extract.All` (w
 
 ## Invariants
 
-- **Offline and read-only toward projects.** Never add network calls or LLM calls. Extraction reads only the specific files it needs (READMEs, agent docs, manifests, `.git` metadata) and must never read `.env`, keys or other secrets. Remote URLs are passed through `sanitizeRemote` to strip credentials.
+- **Offline and read-only toward projects.** Never add network calls or LLM calls. The one exception to read-only is `rbo worktree`, which the user runs explicitly: it adds worktrees and branches to project repositories through the `git` binary, rolls back on failure, inspects a task completely before removing anything (refusing on uncommitted changes, detached commits, in-progress operations, locks and foreign files unless forced), and never deletes branches or other git repositories, fetches or clones. Extraction reads only the specific files it needs (READMEs, agent docs, manifests, `.git` metadata) and must never read `.env`, keys or other secrets. Remote URLs are passed through `sanitizeRemote` to strip credentials.
 - **Extraction is best-effort.** A missing or unreadable file leaves a field empty; it never fails the scan. Errors that matter (bad config, unwritable output) are returned with context (`fmt.Errorf("...: %w", err)`).
 - **Install is idempotent and exactly reversible.** `install.Upsert` followed by `install.Remove` must return the original bytes (see `TestRemoveRestoresOriginal`). Unchanged content means no write and no `.bak`. Files with malformed markers are never modified. Symlinks are written through, never replaced.
 - **Workspace sync edits only what it owns.** The marked block in `CLAUDE.local.md`, its own `additionalDirectories` entries (tracked in `.claude/repobento-sync.json`), and the `folders` value of the `.code-workspace` file. JSONC files are edited as text through `internal/workspace/jsonc.go` so comments survive; unparseable files are never modified. `Sync` then `Clean` must restore the user's files (see `TestSyncCleanRestoresUserFiles`). Workspace commands never clone or fetch.
 - **Generated output is English** and stays compact (at most three lines per project in the index).
-- **Minimal dependencies.** Only cobra and BurntSushi/toml. Prefer the standard library; git data is read directly from `.git`, and the `git` binary is only a fallback for packed objects.
+- **Minimal dependencies.** Only cobra and BurntSushi/toml. Prefer the standard library; git data is read directly from `.git`, and the `git` binary is only a fallback for packed objects (and required by `internal/worktree`).
 - **Immutability.** Functions return new values rather than mutating their inputs (e.g. `ApplyOverrides` copies projects and tags).
 
 ## Testing conventions
 
 - Table-driven tests with the standard `testing` package; no assertion libraries.
-- Git won't track `.git` directories, so fixtures in `testdata/` use `dotgit/`. Use `testutil.CopyFixture(t, "workspace")`, which copies into a temp dir and renames `dotgit` → `.git`. Directories that global gitignores often exclude (`node_modules`, `build`, …) are created at test time with `testutil.MakeRepo`, not committed.
+- Git won't track `.git` directories, so fixtures in `testdata/` use `dotgit/`. Use `testutil.CopyFixture(t, "workspace")`, which copies into a temp dir and renames `dotgit` → `.git`. Tests that need real git (worktrees) use `testutil.GitRepo`, which isolates git from the developer's config. Directories that global gitignores often exclude (`node_modules`, `build`, …) are created at test time with `testutil.MakeRepo`, not committed.
 - CLI tests run in a fake home: `setupHome` sets `HOME` and clears `CLAUDE_CONFIG_DIR` / `CODEX_HOME`. Tests must never touch the real home directory or real agent files.
 - Test files are named after the feature or command they cover (`install_test.go`, `show_test.go`). Do not name files, tests or comments after internal milestones or planning docs.
 

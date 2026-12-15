@@ -4,6 +4,7 @@ package testutil
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -82,4 +83,40 @@ func MakeRepo(t testing.TB, root, rel string) string {
 	t.Helper()
 	WriteFile(t, root, rel+"/.git/HEAD", "ref: refs/heads/main\n")
 	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
+// GitRepo creates a real git repository at root/rel with one commit on
+// main and, unless remote is empty, an origin remote. It isolates git from
+// the developer's global and system config for the rest of the test, and
+// skips the test when git is not installed.
+func GitRepo(t *testing.T, root, rel, remote string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_AUTHOR_NAME", "test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+	dir := filepath.Join(root, filepath.FromSlash(rel))
+	WriteFile(t, dir, "README.md", "# "+filepath.Base(dir)+"\n\nA test project.\n")
+	Git(t, dir, "init", "-q", "-b", "main")
+	if remote != "" {
+		Git(t, dir, "remote", "add", "origin", remote)
+	}
+	Git(t, dir, "add", "-A")
+	Git(t, dir, "commit", "-q", "-m", "init")
+	return dir
+}
+
+// Git runs git in dir and returns its output, failing the test on error.
+func Git(t testing.TB, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
