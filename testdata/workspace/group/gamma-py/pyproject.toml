@@ -1,0 +1,3 @@
+[project]
+name = "gamma"
+description = "Data pipeline for nightly reports"

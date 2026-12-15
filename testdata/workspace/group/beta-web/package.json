@@ -1,0 +1,6 @@
+{
+  "name": "beta-web",
+  "description": "Package description that should lose to CLAUDE.md",
+  "dependencies": { "next": "15.0.0", "react": "19.0.0" },
+  "devDependencies": { "typescript": "5.6.0" }
+}

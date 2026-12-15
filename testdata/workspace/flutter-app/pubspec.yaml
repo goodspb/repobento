@@ -1,0 +1,5 @@
+name: flutter_app
+description: "Mobile client for the vocab service"
+dependencies:
+  flutter:
+    sdk: flutter

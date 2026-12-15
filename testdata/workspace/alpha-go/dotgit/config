@@ -1,0 +1,7 @@
+[core]
+	repositoryformatversion = 0
+[remote "upstream"]
+	url = https://github.com/other/alpha-go.git
+[remote "origin"]
+	url = https://ghp_secrettoken@github.com/goodspb/alpha-go.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
