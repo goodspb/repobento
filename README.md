@@ -1,13 +1,35 @@
 # repobento
 
+[![CI](https://img.shields.io/github/actions/workflow/status/goodspb/repobento/ci.yml?branch=main&label=CI)](https://github.com/goodspb/repobento/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/goodspb/repobento)](https://github.com/goodspb/repobento/releases)
+[![Go](https://img.shields.io/github/go-mod/go-version/goodspb/repobento)](go.mod)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+**English** · [简体中文](README_CN.md) · [日本語](README_JA.md)
+
 **Mix and match local repositories into shareable workspaces for coding agents.**
 
-Your projects live in different folders, but the work often spans several of them: an API and its frontend, a service and the library it depends on. repobento lets you pick any combination of local git repositories and bundle them into a workspace, so one Claude Code session or one VS Code window can work across all of them. The workspace is itself a small git repository with its own `CLAUDE.md` and `.claude/` settings, so you can share it with teammates, even though everyone keeps the projects in different places.
+Bundle an API, its frontend and the library they share into one workspace. Open it as one Claude Code session or one VS Code window, commit it, and every teammate gets the same workspace pointed at their own checkouts.
 
-- Projects are referenced by git remote, never by path: each machine resolves them to its own checkouts
-- Nothing is copied or cloned: the workspace points at your live repositories
-- Single binary, runs entirely offline: no network access, no LLM calls
-- Edits to your files are idempotent, keep your comments and settings, and are fully reversible
+![Alice bundles two repos into a workspace; Bob syncs it to his own checkouts and opens it in VS Code](demo/demo.gif)
+
+## Why
+
+Real work often spans several repositories, and coding agents are set up one repository at a time.
+
+| | Without repobento | With repobento |
+|---|---|---|
+| **Working across repos** | Open one repo, then add the others by path and explain them again in every session | `rbo init` bundles any set of local repos; one agent session or editor window sees them all |
+| **Sharing the setup** | Absolute paths in `CLAUDE.md`, settings and `.code-workspace` files only work on your machine | The workspace names projects by git remote; `rbo sync` resolves each teammate's own checkouts |
+| **Project docs** | Claude Code does not load `CLAUDE.md` from additional directories, so the agent never sees them | The workspace lists every project with its stack, summary and docs, for the agent to read when it needs them |
+| **Finding projects** | "Where did I clone that?" | `rbo scan` indexes every local repo, and `rbo install` points Claude Code, Codex and Gemini CLI at the index |
+
+## Highlights
+
+- **Paths never leave your machine.** Projects are referenced by git remote, so the same workspace works wherever each person keeps their code.
+- **Nothing is copied or cloned.** The workspace points at your live checkouts; pulls, commits and branch switches show up immediately.
+- **Offline, single binary.** No network access, no LLM calls, no runtime to install.
+- **Safe edits.** repobento changes only what it owns, keeps your comments and settings byte for byte, and `rbo clean` / `rbo uninstall` restore your files exactly.
 
 ## Install
 
@@ -30,10 +52,11 @@ The command is `rbo`.
 ## Quick start
 
 ```sh
-rbo setup                        # pick the folders that hold your projects
-rbo scan                         # index the git repositories in them
-rbo init ~/team -p api -p web    # bundle two indexed projects into a workspace
-code ~/team/team.code-workspace  # or: cd ~/team && claude
+rbo setup                         # pick the folders that hold your projects
+rbo scan                          # index the git repositories in them
+mkdir ~/team && cd ~/team
+rbo init -p api -p web            # bundle two indexed projects into this workspace
+code team.code-workspace          # or: claude
 ```
 
 Commit the workspace (`repobento.toml`, `CLAUDE.md`, `.gitignore`, and any shared settings you add under `.claude/`) and push it. A teammate clones it and runs `rbo sync` to point it at their own checkouts.
@@ -205,6 +228,8 @@ go build ./cmd/rbo
 go test -race ./...
 go vet ./...
 ```
+
+The README demo is recorded with [vhs](https://github.com/charmbracelet/vhs): run `demo/record.sh`, which works in throwaway home directories. The closing VS Code frame is the screenshot `demo/vs-code.png`; retake it by hand if the workspace layout changes.
 
 Test fixtures live in `testdata/`. Git refuses to track directories named `.git`, so fake repositories store theirs as `dotgit/`, and the test helpers rename it when copying a fixture into a temporary directory.
 

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-repobento (`rbo`) bundles local git repositories into shareable workspaces for coding agents: a workspace is a git repo whose `repobento.toml` lists projects by remote, and `rbo sync` points Claude Code and VS Code at each machine's own checkouts. Projects are picked from a local index: `rbo scan` writes a Markdown/JSON project index, and `rbo install` adds a marked block pointing at it to the global instruction files of Claude Code, Codex and Gemini CLI. User-facing behaviour is documented in README.md; keep it in sync when commands, flags or output change.
+repobento (`rbo`) bundles local git repositories into shareable workspaces for coding agents: a workspace is a git repo whose `repobento.toml` lists projects by remote, and `rbo sync` points Claude Code and VS Code at each machine's own checkouts. Projects are picked from a local index: `rbo scan` writes a Markdown/JSON project index, and `rbo install` adds a marked block pointing at it to the global instruction files of Claude Code, Codex and Gemini CLI. User-facing behaviour is documented in README.md and its translations README_CN.md (Chinese) and README_JA.md (Japanese); keep all three in sync when commands, flags or output change.
 
 ## Commands
 
