@@ -110,7 +110,8 @@ func TestSyncFreshWorkspace(t *testing.T) {
 			t.Errorf("clean: %s %s, want deleted", c.Path, c.Outcome)
 		}
 	}
-	for _, p := range []string{ClaudeLocalFile, SettingsFile, StateFile, "team.code-workspace"} {
+	for _, p := range []string{ClaudeLocalFile, SettingsFile, StateFile, "team.code-workspace",
+		LocalProjectsFile, GeminiSettingsFile, CodexConfigFile, ".repobento", ".gemini", ".codex"} {
 		if f.exists(p) {
 			t.Errorf("%s still exists after clean", p)
 		}
@@ -132,9 +133,10 @@ func TestSyncCleanRestoresUserFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range changes {
-		if c.Outcome != Updated {
-			t.Errorf("sync: %s %s, want updated", c.Path, c.Outcome)
+	got := outcomes(changes)
+	for rel := range orig {
+		if got[rel] != Updated {
+			t.Errorf("sync: %s %s, want updated", rel, got[rel])
 		}
 	}
 	if s := f.read(t, SettingsFile); !strings.Contains(s, "// mine") || !strings.Contains(s, `"Bash(ls:*)"`) || !strings.Contains(s, f.api) {

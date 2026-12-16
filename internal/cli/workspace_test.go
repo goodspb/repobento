@@ -46,7 +46,8 @@ func TestWorkspaceLifecycle(t *testing.T) {
 
 	out, stderr := mustRun(t, "init", "~/team", "-p", "alpha-go", "-p", "~/code/delta-rust")
 	for _, want := range []string{"Added alpha-go", "Added delta-rust", "Wrote repobento.toml with 2 projects",
-		"Created CLAUDE.md", "Created CLAUDE.local.md", "Created team.code-workspace"} {
+		"Created AGENTS.md, CLAUDE.md, GEMINI.md", "Created CLAUDE.local.md", "Created team.code-workspace",
+		"Created .repobento/local.md", "Created .gemini/settings.json", "Created .codex/config.toml"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("init output lacks %q:\n%s", want, out)
 		}

@@ -5,14 +5,18 @@ import (
 	"slices"
 )
 
-// Claude Code reads extra working directories from
-// permissions.additionalDirectories in .claude/settings.local.json. That
-// file also holds permission rules Claude Code writes itself, so repobento
-// edits only the directories it added and leaves everything else alone.
+// Agents read extra directories from a string array nested one level deep
+// in a JSON settings file: Claude Code from permissions.additionalDirectories
+// in .claude/settings.local.json, Gemini CLI from context.includeDirectories
+// in .gemini/settings.json. Those files also hold the user's own settings,
+// so repobento edits only the directories it added and leaves the rest alone.
 
-const (
-	permissionsKey = "permissions"
-	dirsKey        = "additionalDirectories"
+// dirKeys names the object and the array inside it.
+type dirKeys struct{ outer, inner string }
+
+var (
+	claudeDirKeys = dirKeys{"permissions", "additionalDirectories"}
+	geminiDirKeys = dirKeys{"context", "includeDirectories"}
 )
 
 // settingsEdit is the result of editing settings.local.json.
@@ -22,45 +26,51 @@ type settingsEdit struct {
 	inserted string // the key repobento added, if any, so a later clean can remove it
 }
 
-// editSettings replaces the directories repobento owns (prev) with want.
+// editSettings edits Claude Code's additionalDirectories; see editDirList.
+func editSettings(doc string, exists bool, prev, want []string, inserted string, created bool) (settingsEdit, error) {
+	return editDirList(doc, exists, claudeDirKeys, prev, want, inserted, created)
+}
+
+// editDirList replaces the directories repobento owns (prev) with want.
 // created says repobento created the file; inserted is the key it added
 // earlier. With want empty this undoes what earlier syncs did.
-func editSettings(doc string, exists bool, prev, want []string, inserted string, created bool) (settingsEdit, error) {
+func editDirList(doc string, exists bool, keys dirKeys, prev, want []string, inserted string, created bool) (settingsEdit, error) {
+	outerKey, innerKey := keys.outer, keys.inner
 	if !exists {
 		if len(want) == 0 {
 			return settingsEdit{}, nil
 		}
-		text, err := renderJSON(map[string]any{permissionsKey: map[string]any{dirsKey: want}}, "")
+		text, err := renderJSON(map[string]any{outerKey: map[string]any{innerKey: want}}, "")
 		return settingsEdit{doc: text + "\n", keep: true}, err
 	}
 	root, err := parseJSONC(doc)
 	if err != nil {
 		return settingsEdit{}, err
 	}
-	pi := root.find(permissionsKey)
+	pi := root.find(outerKey)
 	if pi < 0 {
 		if len(want) == 0 {
 			return settingsEdit{doc: doc, keep: true}, nil
 		}
-		out, err := insertMember(doc, root, permissionsKey, map[string]any{dirsKey: want})
-		return settingsEdit{doc: out, keep: true, inserted: permissionsKey}, err
+		out, err := insertMember(doc, root, outerKey, map[string]any{innerKey: want})
+		return settingsEdit{doc: out, keep: true, inserted: outerKey}, err
 	}
 	perm := root.members[pi].value
 	if perm.kind != kindObject {
-		return settingsEdit{}, fmt.Errorf("%w: %q is not an object", errJSONC, permissionsKey)
+		return settingsEdit{}, fmt.Errorf("%w: %q is not an object", errJSONC, outerKey)
 	}
-	di := perm.find(dirsKey)
+	di := perm.find(innerKey)
 	if di < 0 {
 		if len(want) == 0 {
-			return settingsEdit{doc: doc, keep: true, inserted: keepIf(inserted, permissionsKey)}, nil
+			return settingsEdit{doc: doc, keep: true, inserted: keepIf(inserted, outerKey)}, nil
 		}
-		out, err := insertMember(doc, perm, dirsKey, want)
-		return settingsEdit{doc: out, keep: true, inserted: firstNonEmpty(inserted, dirsKey)}, err
+		out, err := insertMember(doc, perm, innerKey, want)
+		return settingsEdit{doc: out, keep: true, inserted: firstNonEmpty(inserted, innerKey)}, err
 	}
 	arr := perm.members[di].value
 	existing, err := arr.stringElems(doc)
 	if err != nil {
-		return settingsEdit{}, fmt.Errorf("%s.%s: %w", permissionsKey, dirsKey, err)
+		return settingsEdit{}, fmt.Errorf("%s.%s: %w", outerKey, innerKey, err)
 	}
 	next := mergeDirs(existing, prev, want)
 	if len(next) == 0 {
@@ -68,7 +78,7 @@ func editSettings(doc string, exists bool, prev, want []string, inserted string,
 			return settingsEdit{}, nil // only what repobento wrote is left
 		}
 		switch {
-		case inserted == permissionsKey && len(perm.members) == 1:
+		case inserted == outerKey && len(perm.members) == 1:
 			return settingsEdit{doc: removeMember(doc, root, pi), keep: true}, nil
 		case inserted != "":
 			return settingsEdit{doc: removeMember(doc, perm, di), keep: true}, nil

@@ -9,7 +9,7 @@
 
 **把本地的多个仓库自由组合成可共享的工作区，供编程 Agent 使用。**
 
-把 API、前端和它们共用的库打包成一个工作区，用一个 Claude Code 会话或一个 VS Code 窗口打开。提交之后，每位队友拿到的都是同一个工作区，并且自动指向他们自己机器上的代码目录。
+把 API、前端和它们共用的库打包成一个工作区，用一个 Claude Code、Codex 或 Gemini CLI 会话，或一个 VS Code 窗口打开。提交之后，每位队友拿到的都是同一个工作区，并且自动指向他们自己机器上的代码目录。
 
 ![Alice 把两个仓库打包成工作区；Bob 同步到自己的代码目录，在 VS Code 中打开，再用 worktree 同时开发两个需求](demo/demo.gif)
 
@@ -70,7 +70,7 @@ rbo init -p api -p web            # 把两个已索引的项目组合进这个�
 code team.code-workspace          # 或者：claude
 ```
 
-提交工作区（`repobento.toml`、`CLAUDE.md`、`.gitignore`，以及你在 `.claude/` 下添加的共享设置）并推送。队友 clone 之后运行 `rbo sync`，工作区就会指向他们自己的代码目录。
+提交工作区（`repobento.toml`、`AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.gitignore`，以及你在 `.claude/` 下添加的共享设置）并推送。队友 clone 之后运行 `rbo sync`，工作区就会指向他们自己的代码目录。
 
 ## 工作区
 
@@ -89,15 +89,20 @@ remote = "github.com/acme/vocab-web"
 description = "Next.js frontend"   # optional; replaces the indexed summary
 ```
 
-`rbo sync` 会把每个项目和本地索引做匹配，然后写入三个只属于本机的文件。`init` 会把它们加入 `.gitignore`：
+`rbo sync` 会把每个项目和本地索引做匹配，然后写入以下只属于本机的文件，并确保它们都在 `.gitignore` 中：
 
 | 文件 | 使用方 | 内容 |
 |---|---|---|
 | `CLAUDE.local.md` | Claude Code | 一个带标记的区块，列出每个项目的本地路径、技术栈、简介和 Agent 文档 |
 | `.claude/settings.local.json` | Claude Code CLI | 写在 `permissions.additionalDirectories` 中的项目路径 |
+| `.repobento/local.md` | Codex、Gemini CLI | 同样的项目列表，单独成一个文件 |
+| `.codex/config.toml` | Codex | 写在 `sandbox_workspace_write.writable_roots` 中的项目路径，位于带标记的区块内 |
+| `.gemini/settings.json` | Gemini CLI | 写在 `context.includeDirectories` 中的项目路径 |
 | `<name>.code-workspace` | VS Code | 先是工作区本身，然后是各个项目，作为多个文件夹 |
 
-Claude Code 不会加载附加目录中的 `CLAUDE.md`，所以这个区块会提示 Agent：在某个项目里动手之前，先读它的文档。项目在真正用到之前不会加载任何内容。
+共享指令写在 `AGENTS.md` 里，Codex 直接读取它；`init` 创建的 `CLAUDE.md` 和 `GEMINI.md` 只用 `@AGENTS.md` 引入它。`AGENTS.md` 会告诉 Agent 去读 `.repobento/local.md` 获取项目路径，因此一份提交的文件就能服务三个 Agent。Codex 只有在你信任该工作区之后，才会加载项目内的 `.codex/config.toml`。
+
+Agent 不会加载其他目录里的指令文件，所以项目列表会提示 Agent：在某个项目里动手之前，先读它的文档。项目在真正用到之前不会加载任何内容。
 
 `init`、`add` 和 `sync` 都支持 `--scan`，会先重新扫描已配置的根目录。
 
@@ -110,7 +115,7 @@ api = "~/forks/vocab-api"
 
 本机缺少的项目会被列出来，并附上 `git clone` 建议。repobento 自己从不 clone 任何东西。
 
-**安全编辑。** `sync` 只修改属于它的部分：`CLAUDE.local.md` 中带标记的区块、`additionalDirectories` 里它自己添加的条目（Claude Code 保存在同一文件中的权限规则会保留），以及 `.code-workspace` 文件中的 `folders` 字段。这些文件里的注释和其他设置（包括 VS Code 允许的注释和尾逗号）都逐字节保留。repobento 无法解析的文件会报告出来，并且不做任何改动。
+**安全编辑。** `sync` 只修改属于它的部分：`CLAUDE.local.md` 和 `.codex/config.toml` 中带标记的区块、`additionalDirectories` 和 `includeDirectories` 里它自己添加的条目（Claude Code 保存在同一文件中的权限规则会保留）、`.repobento/local.md`，以及 `.code-workspace` 文件中的 `folders` 字段。如果你的 `.codex/config.toml` 已经设置了 `sandbox_workspace_write`，`sync` 会停下来，请你自己把路径加进去。这些文件里的注释和其他设置（包括 VS Code 允许的注释和尾逗号）都逐字节保留。repobento 无法解析的文件会报告出来，并且不做任何改动。
 
 **Git。** 每个项目仍然是各自位置上独立的仓库。工作区直接指向你的代码目录，不锁定任何版本，所以 pull、commit 和切换分支都会立即在工作区中体现。只有项目搬了位置或清单发生变化时，才需要重新运行 `sync`。
 
@@ -128,10 +133,10 @@ rbo worktree remove feat-refund           # 分支会保留
 
 ```
 ~/team/
-  repobento.toml  CLAUDE.md
+  repobento.toml  AGENTS.md  CLAUDE.md  GEMINI.md
   .worktrees/                    git-ignored
     feat-refund/
-      CLAUDE.local.md            this task's paths
+      CLAUDE.local.md            this task's paths (also AGENTS.md, GEMINI.md)
       feat-refund.code-workspace
       acme-api/                  worktree on feat-refund
       acme-web/                  worktree on feat-refund
@@ -139,7 +144,7 @@ rbo worktree remove feat-refund           # 分支会保留
 
 - **快，且不占空间。** worktree 共享各仓库的对象数据，即使是大项目，建一个需求目录也只要几秒，几乎不占额外磁盘。
 - **分支。** 你原来的仓库（主 checkout）保持在原分支上，不会被切换。git 不允许同一个分支同时在两处检出，所以每个 worktree 需要自己的分支：新分支从各主 checkout 的 `HEAD` 创建；`--base origin/main` 可以换起点，`--branch` 可以换分支名。分支已存在时直接检出。不会执行 fetch。
-- **Agent 上下文。** 需求目录里的 `CLAUDE.local.md` 列出本需求的 worktree，并告诉 Agent 在这些路径里修改，而不是主 checkout。在需求目录里启动的 Claude Code 仍会从父目录加载工作区的 `CLAUDE.md`。
+- **Agent 上下文。** 需求目录里的 `CLAUDE.local.md`、`AGENTS.md` 和 `GEMINI.md` 列出本需求的 worktree，并告诉 Agent 在这些路径里修改，而不是主 checkout。在需求目录里启动的 Claude Code、Codex 和 Gemini CLI 仍会从父目录加载工作区的指令。
 - **安全。** 这是唯一会写入你的仓库的命令：它通过 `git` 命令添加 worktree 和分支。任何一个项目失败，`add` 都会撤销已创建的内容。`remove` 会先检查完所有内容再删除；遇到未提交改动、游离 HEAD 上的提交、未完成的 rebase 或 merge、被锁定的 worktree，或者你自己放进需求目录的文件时会拒绝，`--force` 会丢弃这些内容。被忽略的文件（如 `node_modules`）会随 worktree 一起删除，与 `git worktree remove` 一致。分支永远不会被删除，需求目录里的其他 git 仓库即使加了 `--force` 也不会被删除。
 - **不进索引。** `.worktrees` 是隐藏目录，`rbo scan` 不会把这些 worktree 扫进索引。
 
@@ -149,12 +154,12 @@ rbo worktree remove feat-refund           # 分支会保留
 
 | 命令 | 作用 |
 |---|---|
-| `rbo init [dir] [-p NAME\|PATH]... [--name N]` | 创建清单、`.gitignore` 条目和一个初始 `CLAUDE.md`，然后执行同步。不带 `-p` 时会列出索引，让你选择要包含的项目。 |
+| `rbo init [dir] [-p NAME\|PATH]... [--name N]` | 创建清单、`.gitignore` 条目以及初始的 `AGENTS.md`、`CLAUDE.md` 和 `GEMINI.md`（已存在的保留不动），然后执行同步。不带 `-p` 时会列出索引，让你选择要包含的项目。 |
 | `rbo add <name\|path>...` | 把已索引的项目加入清单，然后同步。 |
 | `rbo remove <name>...` | 从清单中移除项目，然后同步。 |
 | `rbo sync` | 在本机匹配项目并写入本地文件。内容没变的文件不会重写。 |
 | `rbo status [--json]` | 显示每个项目的匹配情况，不写入任何文件。 |
-| `rbo clean` | 删除 `sync` 写入的所有内容。清单和 `CLAUDE.md` 保留。 |
+| `rbo clean` | 删除 `sync` 写入的所有内容。清单和各指令文件保留。 |
 | `rbo worktree add <task> [-p NAME]... [--branch B] [--base REF]` | 创建 `.worktrees/<task>`，为每个项目（或每个 `-p` 指定的项目）在需求分支上建立 git worktree，并写入该需求的本地文件。 |
 | `rbo worktree list` | 列出各个需求，以及每个 worktree 的分支和未提交改动数。 |
 | `rbo worktree remove <task> [--force]` | 删除该需求的 worktree 和目录。分支保留。 |

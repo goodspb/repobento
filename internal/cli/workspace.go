@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -183,10 +184,12 @@ func (a *app) runWorkspaceInit(cmd *cobra.Command, dir string, f wsInitFlags) er
 	} else if o != workspace.Unchanged {
 		fmt.Fprintln(out, "Added the machine-local files to .gitignore")
 	}
-	if o, err := workspace.WriteClaudeTemplate(root, name); err != nil {
+	created, err := workspace.WriteAgentTemplates(root, name)
+	if err != nil {
 		return err
-	} else if o == workspace.Created {
-		fmt.Fprintln(out, "Created CLAUDE.md for workspace-wide instructions")
+	}
+	if len(created) > 0 {
+		fmt.Fprintf(out, "Created %s for workspace-wide instructions\n", strings.Join(created, ", "))
 	}
 	return syncWorkspace(cmd, e, root, m, projects)
 }
@@ -355,7 +358,14 @@ func syncWorkspace(cmd *cobra.Command, e env, root string, m workspace.Manifest,
 	}
 	out := cmd.OutOrStdout()
 	printResolutions(out, res, e.home)
-	changes, err := workspace.Sync(root, m.WorkspaceName(root), res)
+	name := m.WorkspaceName(root)
+	// Workspaces made by older versions lack the newer machine-local paths.
+	if o, err := workspace.EnsureGitignore(root, name); err != nil {
+		return err
+	} else if o != workspace.Unchanged {
+		fmt.Fprintln(out, "Added the machine-local files to .gitignore")
+	}
+	changes, err := workspace.Sync(root, name, res)
 	if err != nil {
 		return err
 	}

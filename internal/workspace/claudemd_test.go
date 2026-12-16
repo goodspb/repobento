@@ -84,7 +84,7 @@ func TestSyncTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(changes) != 3 || changes[2].Path != "feat-x.code-workspace" {
+	if got := outcomes(changes); got["feat-x.code-workspace"] != Created || got["AGENTS.md"] != Created || got["GEMINI.md"] != Created {
 		t.Errorf("changes: %+v", changes)
 	}
 	if got := readString(t, root+"/"+ClaudeLocalFile); !strings.Contains(got, "## Task worktrees: feat-x") {

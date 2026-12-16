@@ -19,7 +19,8 @@ func TestEnsureGitignore(t *testing.T) {
 			"only missing lines; unslashed counts",
 			"CLAUDE.local.md\n/repobento.local.toml\n",
 			"CLAUDE.local.md\n/repobento.local.toml\n\n" + gitignoreHeader + "\n" +
-				"/.claude/settings.local.json\n/.claude/repobento-sync.json\n/team.code-workspace\n/.worktrees/\n",
+				"/.claude/settings.local.json\n/.claude/repobento-sync.json\n/team.code-workspace\n/.worktrees/\n" +
+				"/.repobento/\n/.gemini/settings.json\n/.codex/config.toml\n",
 		},
 	}
 	for _, tt := range tests {
@@ -56,17 +57,26 @@ func TestEnsureGitignoreRename(t *testing.T) {
 	}
 }
 
-func TestWriteClaudeTemplate(t *testing.T) {
+func TestWriteAgentTemplates(t *testing.T) {
 	root := t.TempDir()
-	o, err := WriteClaudeTemplate(root, "team")
-	if err != nil || o != Created {
-		t.Fatalf("%s, %v", o, err)
-	}
-	if got := readString(t, root+"/CLAUDE.md"); !strings.HasPrefix(got, "# team workspace\n") || !strings.Contains(got, FileName) {
-		t.Errorf("template:\n%s", got)
-	}
 	testutil.WriteFile(t, root, "CLAUDE.md", "mine")
-	if o, err := WriteClaudeTemplate(root, "team"); err != nil || o != Unchanged || readString(t, root+"/CLAUDE.md") != "mine" {
-		t.Errorf("existing CLAUDE.md touched: %s, %v", o, err)
+	created, err := WriteAgentTemplates(root, "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(created, ","); got != "AGENTS.md,GEMINI.md" {
+		t.Errorf("created = %s", got)
+	}
+	if got := readString(t, root+"/AGENTS.md"); !strings.HasPrefix(got, "# team workspace\n") || !strings.Contains(got, LocalProjectsFile) {
+		t.Errorf("AGENTS.md:\n%s", got)
+	}
+	if got := readString(t, root+"/GEMINI.md"); got != "@AGENTS.md\n" {
+		t.Errorf("GEMINI.md = %q", got)
+	}
+	if got := readString(t, root+"/CLAUDE.md"); got != "mine" {
+		t.Errorf("existing CLAUDE.md touched: %q", got)
+	}
+	if created, err := WriteAgentTemplates(root, "team"); err != nil || len(created) != 0 {
+		t.Errorf("second run: %v, %v", created, err)
 	}
 }

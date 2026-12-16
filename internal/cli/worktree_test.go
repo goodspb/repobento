@@ -37,7 +37,7 @@ func TestWorktreeLifecycle(t *testing.T) {
 		"Created worktree acme-web on new branch feat-x (from HEAD)",
 		"Created CLAUDE.local.md",
 		"Created feat-x.code-workspace",
-		"Next: cd ~/team/.worktrees/feat-x\n      then run claude, or open feat-x.code-workspace in VS Code",
+		"Next: cd ~/team/.worktrees/feat-x\n      then run claude, codex or gemini, or open feat-x.code-workspace in VS Code",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("add output lacks %q:\n%s", want, out)

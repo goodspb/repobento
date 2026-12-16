@@ -15,7 +15,7 @@ import (
 // taskContents sorts what a task folder holds.
 type taskContents struct {
 	worktrees []Checkout
-	owned     []string // files repobento writes there (CLAUDE.local.md, .claude, .code-workspace)
+	owned     []string // files and folders repobento writes there
 	foreign   []string // anything else the user or a tool put there
 	repos     []string // git repositories that are not task worktrees
 }
@@ -29,6 +29,11 @@ func readTask(dir, task string) (taskContents, error) {
 		workspace.ClaudeLocalFile:         true,
 		".claude":                         true,
 		workspace.CodeWorkspaceFile(task): true,
+		workspace.LocalProjectsDir:        true,
+		".gemini":                         true,
+		".codex":                          true,
+		"AGENTS.md":                       true,
+		"GEMINI.md":                       true,
 	}
 	var c taskContents
 	for _, e := range entries {

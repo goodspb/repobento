@@ -9,7 +9,7 @@
 
 **ローカルの複数リポジトリを自由に組み合わせ、コーディングエージェント向けの共有ワークスペースにまとめます。**
 
-API、フロントエンド、それらが共有するライブラリを 1 つのワークスペースにまとめ、1 つの Claude Code セッションや 1 つの VS Code ウィンドウで開けます。ワークスペースをコミットすれば、チームメイト全員が同じワークスペースを使え、それぞれのマシン上のチェックアウトが自動で参照されます。
+API、フロントエンド、それらが共有するライブラリを 1 つのワークスペースにまとめ、1 つの Claude Code、Codex、Gemini CLI のセッションや 1 つの VS Code ウィンドウで開けます。ワークスペースをコミットすれば、チームメイト全員が同じワークスペースを使え、それぞれのマシン上のチェックアウトが自動で参照されます。
 
 ![Alice が 2 つのリポジトリをワークスペースにまとめ、Bob が自分のチェックアウトに同期して VS Code で開き、worktree で 2 つのタスクを同時に進める様子](demo/demo.gif)
 
@@ -70,7 +70,7 @@ rbo init -p api -p web            # インデックス済みの 2 プロジェ�
 code team.code-workspace          # または: claude
 ```
 
-ワークスペース（`repobento.toml`、`CLAUDE.md`、`.gitignore`、`.claude/` に追加した共有設定）をコミットしてプッシュします。チームメイトはそれを clone して `rbo sync` を実行すれば、自分のチェックアウトを指すようになります。
+ワークスペース（`repobento.toml`、`AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.gitignore`、`.claude/` に追加した共有設定）をコミットしてプッシュします。チームメイトはそれを clone して `rbo sync` を実行すれば、自分のチェックアウトを指すようになります。
 
 ## ワークスペース
 
@@ -89,15 +89,20 @@ remote = "github.com/acme/vocab-web"
 description = "Next.js frontend"   # optional; replaces the indexed summary
 ```
 
-`rbo sync` は各プロジェクトをローカルのインデックスと照合し、マシン固有のファイルを 3 つ書き出します。これらは `init` が `.gitignore` に追加します：
+`rbo sync` は各プロジェクトをローカルのインデックスと照合し、次のマシン固有のファイルを書き出し、それらが `.gitignore` に入っていることを保証します：
 
 | ファイル | 利用者 | 内容 |
 |---|---|---|
 | `CLAUDE.local.md` | Claude Code | 各プロジェクトのローカルパス、技術スタック、概要、エージェント向けドキュメントを並べたマーカー付きブロック |
 | `.claude/settings.local.json` | Claude Code CLI | `permissions.additionalDirectories` に書かれたプロジェクトのパス |
+| `.repobento/local.md` | Codex、Gemini CLI | 同じプロジェクト一覧を独立したファイルにしたもの |
+| `.codex/config.toml` | Codex | マーカー付きブロック内の `sandbox_workspace_write.writable_roots` に書かれたプロジェクトのパス |
+| `.gemini/settings.json` | Gemini CLI | `context.includeDirectories` に書かれたプロジェクトのパス |
 | `<name>.code-workspace` | VS Code | ワークスペース自身と各プロジェクトをフォルダとして列挙 |
 
-Claude Code は追加ディレクトリの `CLAUDE.md` を読み込まないため、このブロックは「作業を始める前にそのプロジェクトのドキュメントを読む」ようエージェントに指示します。プロジェクトが実際に必要になるまで、何も読み込まれません。
+共有の指示は `AGENTS.md` に書きます。Codex はこれを直接読み、`init` が作る `CLAUDE.md` と `GEMINI.md` は `@AGENTS.md` で取り込むだけです。`AGENTS.md` はプロジェクトのパスを `.repobento/local.md` から読むようエージェントに指示するので、コミットする 1 つのファイルで 3 つのエージェントに対応できます。Codex がプロジェクトの `.codex/config.toml` を読み込むのは、そのワークスペースを信頼した後だけです。
+
+エージェントは他のディレクトリの指示ファイルを読み込まないため、プロジェクト一覧は「作業を始める前にそのプロジェクトのドキュメントを読む」ようエージェントに指示します。プロジェクトが実際に必要になるまで、何も読み込まれません。
 
 `init`、`add`、`sync` は `--scan` を受け付け、設定済みのルートを先に再スキャンします。
 
@@ -110,7 +115,7 @@ api = "~/forks/vocab-api"
 
 このマシンにないプロジェクトは、`git clone` の提案とともに報告されます。repobento 自身が clone することはありません。
 
-**安全な編集。** `sync` が変更するのは自分が管理する部分だけです。`CLAUDE.local.md` のマーカー付きブロック、`additionalDirectories` 内の自分のエントリ（同じファイルに Claude Code が保存した権限ルールは残ります）、そして `.code-workspace` ファイルの `folders` の値です。これらのファイル内のコメントやその他の設定（VS Code が許可するコメントや末尾カンマを含む）はバイト単位でそのまま残ります。repobento が解析できないファイルは報告だけして、変更しません。
+**安全な編集。** `sync` が変更するのは自分が管理する部分だけです。`CLAUDE.local.md` と `.codex/config.toml` のマーカー付きブロック、`additionalDirectories` と `includeDirectories` 内の自分のエントリ（同じファイルに Claude Code が保存した権限ルールは残ります）、`.repobento/local.md`、そして `.code-workspace` ファイルの `folders` の値です。`.codex/config.toml` がすでに `sandbox_workspace_write` を設定している場合、`sync` は停止し、パスを自分で追加するよう求めます。これらのファイル内のコメントやその他の設定（VS Code が許可するコメントや末尾カンマを含む）はバイト単位でそのまま残ります。repobento が解析できないファイルは報告だけして、変更しません。
 
 **Git。** 各プロジェクトは元の場所にある独立したリポジトリのままです。ワークスペースはチェックアウトを直接指し、バージョンを固定しないので、pull、コミット、ブランチの切り替えはすぐにワークスペースに反映されます。`sync` を再実行する必要があるのは、プロジェクトを移動したときかマニフェストを変更したときだけです。
 
@@ -128,10 +133,10 @@ rbo worktree remove feat-refund           # ブランチは残る
 
 ```
 ~/team/
-  repobento.toml  CLAUDE.md
+  repobento.toml  AGENTS.md  CLAUDE.md  GEMINI.md
   .worktrees/                    git-ignored
     feat-refund/
-      CLAUDE.local.md            this task's paths
+      CLAUDE.local.md            this task's paths (also AGENTS.md, GEMINI.md)
       feat-refund.code-workspace
       acme-api/                  worktree on feat-refund
       acme-web/                  worktree on feat-refund
@@ -139,7 +144,7 @@ rbo worktree remove feat-refund           # ブランチは残る
 
 - **速く、軽い。** worktree は各リポジトリのオブジェクトを共有するので、大きなプロジェクトでもタスクの作成は数秒で、ディスクもほとんど使いません。
 - **ブランチ。** 元のリポジトリ（メインチェックアウト）はブランチを切り替えません。git は 1 つのブランチを 1 か所でしかチェックアウトできないため、各 worktree には専用のブランチが必要です。新しいブランチは各メインチェックアウトの `HEAD` から作成します。`--base origin/main` で起点を、`--branch` で名前を変えられます。既存のブランチはそのままチェックアウトします。fetch はしません。
-- **エージェントのコンテキスト。** タスクの `CLAUDE.local.md` はそのタスクの worktree を一覧にし、メインチェックアウトではなくそこで作業するようエージェントに指示します。タスクフォルダで起動した Claude Code は、親ディレクトリにあるワークスペースの `CLAUDE.md` も読み込みます。
+- **エージェントのコンテキスト。** タスクの `CLAUDE.local.md`、`AGENTS.md`、`GEMINI.md` はそのタスクの worktree を一覧にし、メインチェックアウトではなくそこで作業するようエージェントに指示します。タスクフォルダで起動した Claude Code、Codex、Gemini CLI は、親ディレクトリにあるワークスペースの指示も読み込みます。
 - **安全。** リポジトリに書き込むのはこのコマンドだけで、`git` コマンドで worktree とブランチを追加します。どれか 1 つのプロジェクトで失敗すると、`add` は作成したものを取り消します。`remove` は何かを削除する前にすべてを確認し、未コミットの変更、detached HEAD 上のコミット、途中の rebase や merge、ロックされた worktree、タスクフォルダに自分で置いたファイルがあると拒否します（`--force` で破棄）。`node_modules` などの無視されたファイルは、`git worktree remove` と同じく worktree と一緒に削除されます。ブランチは決して削除せず、タスク内にある他の git リポジトリも `--force` を付けても削除しません。
 - **インデックスに入らない。** `.worktrees` は隠しディレクトリなので、`rbo scan` がこれらの worktree をインデックスに入れることはありません。
 
@@ -149,12 +154,12 @@ rbo worktree remove feat-refund           # ブランチは残る
 
 | コマンド | 動作 |
 |---|---|
-| `rbo init [dir] [-p NAME\|PATH]... [--name N]` | マニフェスト、`.gitignore` のエントリ、初期 `CLAUDE.md` を作成し、同期します。`-p` を省略するとインデックスを表示し、含めるプロジェクトを尋ねます。 |
+| `rbo init [dir] [-p NAME\|PATH]... [--name N]` | マニフェスト、`.gitignore` のエントリ、初期の `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`（既存のものはそのまま）を作成し、同期します。`-p` を省略するとインデックスを表示し、含めるプロジェクトを尋ねます。 |
 | `rbo add <name\|path>...` | インデックス済みのプロジェクトをマニフェストに追加し、同期します。 |
 | `rbo remove <name>...` | マニフェストからプロジェクトを削除し、同期します。 |
 | `rbo sync` | このマシン上のプロジェクトを照合し、ローカルファイルを書き出します。内容が変わらないファイルは書き換えません。 |
 | `rbo status [--json]` | 各プロジェクトの照合結果を表示します。何も書き込みません。 |
-| `rbo clean` | `sync` が書き出したものをすべて削除します。マニフェストと `CLAUDE.md` は残ります。 |
+| `rbo clean` | `sync` が書き出したものをすべて削除します。マニフェストと指示ファイルは残ります。 |
 | `rbo worktree add <task> [-p NAME]... [--branch B] [--base REF]` | `.worktrees/<task>` を作成し、各プロジェクト（または `-p` で指定したプロジェクト）の git worktree をタスクのブランチで作り、タスクのローカルファイルを書き出します。 |
 | `rbo worktree list` | タスクを一覧表示し、各 worktree のブランチと未コミットの変更数を示します。 |
 | `rbo worktree remove <task> [--force]` | タスクの worktree とフォルダを削除します。ブランチは残ります。 |

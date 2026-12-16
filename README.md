@@ -9,7 +9,7 @@
 
 **Mix and match local repositories into shareable workspaces for coding agents.**
 
-Bundle an API, its frontend and the library they share into one workspace. Open it as one Claude Code session or one VS Code window, commit it, and every teammate gets the same workspace pointed at their own checkouts.
+Bundle an API, its frontend and the library they share into one workspace. Open it as one Claude Code, Codex or Gemini CLI session, or one VS Code window, commit it, and every teammate gets the same workspace pointed at their own checkouts.
 
 ![Alice bundles two repos into a workspace; Bob syncs it to his own checkouts, opens it in VS Code, then runs two tasks at once in worktrees](demo/demo.gif)
 
@@ -70,7 +70,7 @@ rbo init -p api -p web            # bundle two indexed projects into this worksp
 code team.code-workspace          # or: claude
 ```
 
-Commit the workspace (`repobento.toml`, `CLAUDE.md`, `.gitignore`, and any shared settings you add under `.claude/`) and push it. A teammate clones it and runs `rbo sync` to point it at their own checkouts.
+Commit the workspace (`repobento.toml`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.gitignore`, and any shared settings you add under `.claude/`) and push it. A teammate clones it and runs `rbo sync` to point it at their own checkouts.
 
 ## Workspaces
 
@@ -89,15 +89,20 @@ remote = "github.com/acme/vocab-web"
 description = "Next.js frontend"   # optional; replaces the indexed summary
 ```
 
-`rbo sync` matches every project against the local index and writes three machine-local files, which `init` adds to `.gitignore`:
+`rbo sync` matches every project against the local index and writes these machine-local files, which it keeps in `.gitignore`:
 
 | File | Used by | Contents |
 |---|---|---|
 | `CLAUDE.local.md` | Claude Code | A marked block listing each project's local path, stack, summary and agent docs |
 | `.claude/settings.local.json` | Claude Code CLI | The project paths in `permissions.additionalDirectories` |
+| `.repobento/local.md` | Codex, Gemini CLI | The same project list, as a file of its own |
+| `.codex/config.toml` | Codex | The project paths in `sandbox_workspace_write.writable_roots`, in a marked block |
+| `.gemini/settings.json` | Gemini CLI | The project paths in `context.includeDirectories` |
 | `<name>.code-workspace` | VS Code | The workspace first, then each project, as folders |
 
-Claude Code does not load `CLAUDE.md` files from additional directories, so the block tells the agent to read a project's docs before working in it. Nothing is loaded until a project is actually needed.
+The shared instructions live in `AGENTS.md`, which Codex reads; the `CLAUDE.md` and `GEMINI.md` that `init` creates just import it with `@AGENTS.md`. `AGENTS.md` tells the agent to read `.repobento/local.md` for the project paths, so one committed file serves all three agents. Codex loads a project's `.codex/config.toml` only once you trust the workspace.
+
+Agents do not load the instruction files of the other directories, so the project list tells the agent to read a project's docs before working in it. Nothing is loaded until a project is actually needed.
 
 `init`, `add` and `sync` accept `--scan` to re-scan the configured roots first.
 
@@ -110,7 +115,7 @@ api = "~/forks/vocab-api"
 
 Projects missing from this machine are reported with a `git clone` suggestion. repobento never clones anything itself.
 
-**Editing safely.** `sync` changes only what it owns: the marked block in `CLAUDE.local.md`, its own entries in `additionalDirectories` (permission rules Claude Code saved in the same file are kept), and the `folders` value in the `.code-workspace` file. Comments and other settings in these files, including the comments and trailing commas VS Code allows, are left byte for byte. A file repobento cannot parse is reported and left alone.
+**Editing safely.** `sync` changes only what it owns: the marked blocks in `CLAUDE.local.md` and `.codex/config.toml`, its own entries in `additionalDirectories` and `includeDirectories` (permission rules Claude Code saved in the same file are kept), `.repobento/local.md`, and the `folders` value in the `.code-workspace` file. If your `.codex/config.toml` already sets `sandbox_workspace_write`, `sync` stops and asks you to add the paths yourself. Comments and other settings in these files, including the comments and trailing commas VS Code allows, are left byte for byte. A file repobento cannot parse is reported and left alone.
 
 **Git.** Each project stays an independent repository in its own location. Pulls, commits and branch switches show up in the workspace immediately, because it points at your checkouts and pins no versions. Run `sync` again only when a project moves or the manifest changes.
 
@@ -128,10 +133,10 @@ rbo worktree remove feat-refund           # branches are kept
 
 ```
 ~/team/
-  repobento.toml  CLAUDE.md
+  repobento.toml  AGENTS.md  CLAUDE.md  GEMINI.md
   .worktrees/                    git-ignored
     feat-refund/
-      CLAUDE.local.md            this task's paths
+      CLAUDE.local.md            this task's paths (also AGENTS.md, GEMINI.md)
       feat-refund.code-workspace
       acme-api/                  worktree on feat-refund
       acme-web/                  worktree on feat-refund
@@ -139,7 +144,7 @@ rbo worktree remove feat-refund           # branches are kept
 
 - **Fast and small.** Worktrees share each repository's objects, so a task takes seconds and little disk space, even for large projects.
 - **Branches.** Your main checkouts stay on their branches. Each worktree needs a branch of its own, because git checks out a branch in only one place: new branches start from each main checkout's `HEAD`; `--base origin/main` picks another start point and `--branch` another name. An existing branch is checked out as it is. Nothing is fetched.
-- **Agent context.** The task's `CLAUDE.local.md` lists its worktrees and tells the agent to work there instead of in the main checkouts. Claude Code started in the task folder still loads the workspace's `CLAUDE.md` from the parent directory.
+- **Agent context.** The task's `CLAUDE.local.md`, `AGENTS.md` and `GEMINI.md` list its worktrees and tell the agent to work there instead of in the main checkouts. Claude Code, Codex and Gemini CLI started in the task folder still load the workspace's instructions from the parent directory.
 - **Safe.** This is the only command that writes to your repositories: it adds worktrees and branches with the `git` binary. If any project fails, `add` removes what it created. `remove` checks everything before deleting anything, and refuses on uncommitted changes, commits on a detached HEAD, an unfinished rebase or merge, a locked worktree, or files you added to the task folder; `--force` discards those. Ignored files such as `node_modules` go with the worktree, as with `git worktree remove`. Branches are never deleted, and neither are other git repositories inside a task, even with `--force`.
 - **Out of the index.** `.worktrees` is hidden, so `rbo scan` never indexes the worktrees.
 
@@ -149,12 +154,12 @@ Workspace commands find the workspace by searching upward from the current direc
 
 | Command | What it does |
 |---|---|
-| `rbo init [dir] [-p NAME\|PATH]... [--name N]` | Creates the manifest, `.gitignore` entries and a starter `CLAUDE.md`, then syncs. Without `-p` it lists the index and asks which projects to include. |
+| `rbo init [dir] [-p NAME\|PATH]... [--name N]` | Creates the manifest, `.gitignore` entries and starter `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (any that exist are kept), then syncs. Without `-p` it lists the index and asks which projects to include. |
 | `rbo add <name\|path>...` | Adds indexed projects to the manifest, then syncs. |
 | `rbo remove <name>...` | Removes projects from the manifest, then syncs. |
 | `rbo sync` | Matches the projects on this machine and writes the local files. Unchanged files are not rewritten. |
 | `rbo status [--json]` | Shows how each project matched, without writing anything. |
-| `rbo clean` | Removes everything `sync` wrote. The manifest and `CLAUDE.md` stay. |
+| `rbo clean` | Removes everything `sync` wrote. The manifest and the instruction files stay. |
 | `rbo worktree add <task> [-p NAME]... [--branch B] [--base REF]` | Creates `.worktrees/<task>` with a git worktree of each project (or each `-p` project) on the task's branch, and writes the task's local files. |
 | `rbo worktree list` | Lists tasks with each worktree's branch and number of uncommitted changes. |
 | `rbo worktree remove <task> [--force]` | Removes the task's worktrees and folder. Branches are kept. |

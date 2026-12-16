@@ -145,7 +145,7 @@ func (a *app) runWorktreeAdd(cmd *cobra.Command, dir, task string, opts worktree
 		return undo(err)
 	}
 	printChanges(out, changes, "Task files are up to date.")
-	fmt.Fprintf(out, "Next: cd %s\n      then run claude, or open %s in VS Code\n",
+	fmt.Fprintf(out, "Next: cd %s\n      then run claude, codex or gemini, or open %s in VS Code\n",
 		pathutil.Contract(taskDir, e.home), workspace.CodeWorkspaceFile(task))
 	return nil
 }

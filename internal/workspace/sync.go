@@ -21,7 +21,14 @@ const (
 	ClaudeLocalFile = "CLAUDE.local.md"
 	SettingsFile    = ".claude/settings.local.json"
 	StateFile       = ".claude/repobento-sync.json"
-	codeWSSuffix    = ".code-workspace"
+	// LocalProjectsFile lists the projects with their paths on this machine,
+	// for agents without a machine-local instructions file (Codex, Gemini
+	// CLI); the shared AGENTS.md tells them to read it.
+	LocalProjectsFile  = LocalProjectsDir + "/local.md"
+	LocalProjectsDir   = ".repobento"
+	GeminiSettingsFile = ".gemini/settings.json"
+	CodexConfigFile    = ".codex/config.toml"
+	codeWSSuffix       = ".code-workspace"
 )
 
 // CodeWorkspaceFile is the VS Code workspace file name for a workspace.
@@ -52,7 +59,18 @@ type state struct {
 	CodeWorkspace        string   `json:"code_workspace,omitempty"`
 	CodeWorkspaceCreated bool     `json:"code_workspace_created,omitempty"`
 	CodeWorkspaceSum     string   `json:"code_workspace_sha256,omitempty"`
+	Gemini               dirState `json:"gemini,omitzero"`
+	CodexCreated         bool     `json:"codex_created,omitempty"`
 }
+
+// dirState records repobento's entries in one agent's directory list.
+type dirState struct {
+	Dirs     []string `json:"dirs,omitempty"`
+	Created  bool     `json:"created,omitempty"`
+	Inserted string   `json:"inserted,omitempty"`
+}
+
+func (d dirState) empty() bool { return len(d.Dirs) == 0 && !d.Created && d.Inserted == "" }
 
 // Sync writes the machine-local files for the resolved projects.
 func Sync(root, name string, res []Resolution) ([]Change, error) {
@@ -63,26 +81,47 @@ func Sync(root, name string, res []Resolution) ([]Change, error) {
 // `rbo worktree add`: entries with StatusWorktree are the task's worktrees,
 // and the others point at their main checkouts.
 func SyncTask(root, task, branch string, res []Resolution) ([]Change, error) {
-	return syncWith(root, task, renderWith(taskIntro(task, branch), res, true), res)
+	block := renderWith(taskIntro(task, branch), res, true)
+	changes, err := syncWith(root, task, block, res)
+	if err != nil {
+		return changes, err
+	}
+	// The task folder is not committed, so it can carry Codex's and Gemini
+	// CLI's own instruction files; they load them from there and, above it,
+	// the workspace's AGENTS.md and GEMINI.md.
+	for _, file := range []string{"AGENTS.md", "GEMINI.md"} {
+		o, err := writeOwned(filepath.Join(root, file), block)
+		if err != nil {
+			return changes, err
+		}
+		changes = append(changes, Change{file, o})
+	}
+	return changes, nil
 }
 
-func syncWith(root, name, block string, res []Resolution) ([]Change, error) {
+func syncWith(root, name, block string, res []Resolution) (changes []Change, err error) {
 	st, err := loadState(root)
 	if err != nil {
 		return nil, err
 	}
-	var changes []Change
+	// Record what was written even when a later file fails, so the next
+	// sync or clean still knows which entries are repobento's.
+	defer func() {
+		if serr := saveState(root, st); err == nil {
+			err = serr
+		}
+	}()
 	add := func(path string, o Outcome) { changes = append(changes, Change{path, o}) }
 
 	o, err := syncClaudeLocal(root, block)
 	if err != nil {
-		return nil, err
+		return changes, err
 	}
 	add(ClaudeLocalFile, o)
 
 	dirs, folders := targets(root, name, res)
 	if o, st, err = syncSettings(root, st, dirs); err != nil {
-		return nil, err
+		return changes, err
 	}
 	add(SettingsFile, o)
 
@@ -91,16 +130,29 @@ func syncWith(root, name, block string, res []Resolution) ([]Change, error) {
 		// The workspace was renamed: retire the old file.
 		var old Outcome
 		if old, err = cleanCodeWorkspace(root, st); err != nil {
-			return nil, err
+			return changes, err
 		}
 		add(st.CodeWorkspace, old)
 		st.CodeWorkspace, st.CodeWorkspaceCreated, st.CodeWorkspaceSum = "", false, ""
 	}
 	if o, st, err = syncCodeWorkspace(root, file, st, folders); err != nil {
-		return nil, err
+		return changes, err
 	}
 	add(file, o)
-	return changes, saveState(root, st)
+
+	if o, err = writeOwned(filepath.Join(root, filepath.FromSlash(LocalProjectsFile)), block); err != nil {
+		return changes, err
+	}
+	add(LocalProjectsFile, o)
+	if o, st.Gemini, err = syncDirFile(root, GeminiSettingsFile, geminiDirKeys, st.Gemini, dirs); err != nil {
+		return changes, err
+	}
+	add(GeminiSettingsFile, o)
+	if o, st, err = syncCodex(root, st, dirs); err != nil {
+		return changes, err
+	}
+	add(CodexConfigFile, o)
+	return changes, nil
 }
 
 // Clean removes everything Sync wrote.
@@ -124,6 +176,21 @@ func Clean(root string) ([]Change, error) {
 			return nil, err
 		}
 		changes = append(changes, Change{st.CodeWorkspace, o})
+	}
+	if o, err = removeOwned(root, LocalProjectsFile); err != nil {
+		return nil, err
+	}
+	changes = append(changes, Change{LocalProjectsFile, o})
+	if o, _, err = syncDirFile(root, GeminiSettingsFile, geminiDirKeys, st.Gemini, nil); err != nil {
+		return nil, err
+	}
+	changes = append(changes, Change{GeminiSettingsFile, o})
+	if o, _, err = syncCodex(root, st, nil); err != nil {
+		return nil, err
+	}
+	changes = append(changes, Change{CodexConfigFile, o})
+	for _, f := range []string{LocalProjectsFile, GeminiSettingsFile, CodexConfigFile} {
+		_ = os.Remove(filepath.Join(root, filepath.Dir(filepath.FromSlash(f)))) // only if empty
 	}
 	return changes, saveState(root, state{})
 }
@@ -173,26 +240,75 @@ func cleanClaudeLocal(root string) (Outcome, error) {
 }
 
 func syncSettings(root string, st state, dirs []string) (Outcome, state, error) {
-	path := filepath.Join(root, filepath.FromSlash(SettingsFile))
-	old, exists, err := readFile(path)
-	if err != nil {
-		return Unchanged, st, err
-	}
-	created := st.SettingsCreated && exists
-	ed, err := editSettings(old, exists, st.Dirs, dirs, st.SettingsInserted, created)
-	if err != nil {
-		return Unchanged, st, fmt.Errorf("%s: %w; fix or delete it, then run sync again", SettingsFile, err)
-	}
-	o, err := writeIfChanged(path, old, ed.doc, exists, ed.keep)
+	prev := dirState{Dirs: st.Dirs, Created: st.SettingsCreated, Inserted: st.SettingsInserted}
+	o, ds, err := syncDirFile(root, SettingsFile, claudeDirKeys, prev, dirs)
 	if err != nil {
 		return Unchanged, st, err
 	}
 	next := st
-	next.Dirs = dirs
-	next.SettingsInserted = ed.inserted
-	next.SettingsCreated = ed.keep && (created || !exists)
+	next.Dirs, next.SettingsCreated, next.SettingsInserted = ds.Dirs, ds.Created, ds.Inserted
 	return o, next, nil
 }
+
+// syncDirFile sets repobento's directories in one agent's JSON settings file.
+func syncDirFile(root, file string, keys dirKeys, ds dirState, dirs []string) (Outcome, dirState, error) {
+	path := filepath.Join(root, filepath.FromSlash(file))
+	old, exists, err := readFile(path)
+	if err != nil {
+		return Unchanged, ds, err
+	}
+	created := ds.Created && exists
+	ed, err := editDirList(old, exists, keys, ds.Dirs, dirs, ds.Inserted, created)
+	if err != nil {
+		return Unchanged, ds, fmt.Errorf("%s: %w; fix or delete it, then run sync again", file, err)
+	}
+	o, err := writeIfChanged(path, old, ed.doc, exists, ed.keep)
+	if err != nil {
+		return Unchanged, ds, err
+	}
+	return o, dirState{Dirs: dirs, Created: ed.keep && (created || !exists), Inserted: ed.inserted}, nil
+}
+
+// syncCodex sets repobento's block in .codex/config.toml.
+func syncCodex(root string, st state, dirs []string) (Outcome, state, error) {
+	path := filepath.Join(root, filepath.FromSlash(CodexConfigFile))
+	old, exists, err := readFile(path)
+	if err != nil {
+		return Unchanged, st, err
+	}
+	created := st.CodexCreated && exists
+	doc, keep, err := editCodexConfig(old, exists, created, dirs)
+	if err != nil {
+		return Unchanged, st, fmt.Errorf("%s: %w", CodexConfigFile, err)
+	}
+	o, err := writeIfChanged(path, old, doc, exists, keep)
+	if err != nil {
+		return Unchanged, st, err
+	}
+	next := st
+	next.CodexCreated = keep && (created || !exists)
+	return o, next, nil
+}
+
+// writeOwned writes a file that repobento generates whole.
+func writeOwned(path, body string) (Outcome, error) {
+	old, exists, err := readFile(path)
+	if err != nil {
+		return Unchanged, err
+	}
+	return writeIfChanged(path, old, ownedHeader+body, exists, true)
+}
+
+func removeOwned(root, file string) (Outcome, error) {
+	path := filepath.Join(root, filepath.FromSlash(file))
+	old, exists, err := readFile(path)
+	if err != nil {
+		return Unchanged, err
+	}
+	return writeIfChanged(path, old, "", exists, false)
+}
+
+const ownedHeader = "<!-- Written by repobento (`rbo sync`); not committed, do not edit. -->\n"
 
 func syncCodeWorkspace(root, file string, st state, folders []Folder) (Outcome, state, error) {
 	path := filepath.Join(root, file)
@@ -303,7 +419,8 @@ func saveState(root string, st state) error {
 	if err != nil {
 		return err
 	}
-	if st.CodeWorkspace == "" && len(st.Dirs) == 0 && !st.SettingsCreated && st.SettingsInserted == "" {
+	if st.CodeWorkspace == "" && len(st.Dirs) == 0 && !st.SettingsCreated && st.SettingsInserted == "" &&
+		st.Gemini.empty() && !st.CodexCreated {
 		_, err := writeIfChanged(path, old, "", exists, false)
 		return err
 	}

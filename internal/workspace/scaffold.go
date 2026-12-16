@@ -17,6 +17,9 @@ func IgnoredPaths(name string) []string {
 		"/" + StateFile,
 		"/" + CodeWorkspaceFile(name),
 		"/" + WorktreesDir + "/",
+		"/" + LocalProjectsDir + "/",
+		"/" + GeminiSettingsFile,
+		"/" + CodexConfigFile,
 	}
 }
 
@@ -56,21 +59,42 @@ func EnsureGitignore(root, name string) (Outcome, error) {
 	return writeIfChanged(path, old, doc, exists, true)
 }
 
-// WriteClaudeTemplate creates a starter CLAUDE.md unless one exists.
-func WriteClaudeTemplate(root, name string) (Outcome, error) {
-	path := filepath.Join(root, "CLAUDE.md")
-	old, exists, err := readFile(path)
-	if err != nil || exists {
-		return Unchanged, err
-	}
-	doc := fmt.Sprintf(`# %s workspace
+// WriteAgentTemplates creates the workspace's shared instruction files,
+// leaving any that exist alone: AGENTS.md holds the instructions (Codex reads
+// it), and CLAUDE.md and GEMINI.md import it for Claude Code and Gemini CLI.
+// It returns the files it created.
+func WriteAgentTemplates(root, name string) ([]string, error) {
+	agents := fmt.Sprintf(`# %s workspace
 
 This repository groups several projects into one workspace; they are listed in
-%s. %s, written by `+"`rbo sync`"+`, maps each
-project name to its path on this machine and summarizes it. Refer to projects
-by these names.
+%s. %s, written by `+"`rbo sync`"+` and not committed,
+maps each project name to its path on this machine and summarizes it. Read it
+first, and refer to projects by these names.
 
 Add instructions that apply across the workspace below.
-`, name, FileName, ClaudeLocalFile)
-	return writeIfChanged(path, old, doc, false, true)
+`, name, FileName, LocalProjectsFile)
+	files := []struct{ name, body string }{
+		{"AGENTS.md", agents},
+		{"CLAUDE.md", importAgents},
+		{"GEMINI.md", importAgents},
+	}
+	var created []string
+	for _, f := range files {
+		path := filepath.Join(root, f.name)
+		old, exists, err := readFile(path)
+		if err != nil {
+			return created, err
+		}
+		if exists {
+			continue
+		}
+		if _, err := writeIfChanged(path, old, f.body, false, true); err != nil {
+			return created, err
+		}
+		created = append(created, f.name)
+	}
+	return created, nil
 }
+
+// importAgents makes an agent's instruction file load AGENTS.md.
+const importAgents = "@AGENTS.md\n"
