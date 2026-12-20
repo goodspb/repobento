@@ -63,10 +63,10 @@ func TestWorktreeLifecycle(t *testing.T) {
 	testutil.WriteFile(t, task, "acme-api/notes.txt", "wip")
 	out, _ = mustRun(t, "worktree", "list")
 	for _, row := range [][]string{
-		{"TASK", "PROJECT", "BRANCH", "CHANGES", "NOTE"},
-		{"feat-x", "acme-api", "feat-x", "1"},
-		{"feat-x", "acme-web", "feat-x", "0"},
-		{"fix", "acme-web", "fix/login", "0"},
+		{"TASK", "PROJECT", "BRANCH", "CHANGES", "MERGED", "NOTE"},
+		{"feat-x", "acme-api", "feat-x", "1", "no", "commits"},
+		{"feat-x", "acme-web", "feat-x", "0", "no", "commits"},
+		{"fix", "acme-web", "fix/login", "0", "no", "commits"},
 	} {
 		if !hasRow(out, row...) {
 			t.Errorf("list lacks %v:\n%s", row, out)
@@ -92,6 +92,49 @@ func TestWorktreeLifecycle(t *testing.T) {
 	mustRun(t, "worktree", "remove", "fix", "-C", "~/team")
 	if out, _ = mustRun(t, "worktree", "list", "-C", "~/team"); !strings.Contains(out, "No tasks") {
 		t.Errorf("list after remove:\n%s", out)
+	}
+}
+
+func TestWorktreePrune(t *testing.T) {
+	home, team := setupWorktreeHome(t)
+	t.Chdir(team)
+	if out, _ := mustRun(t, "worktree", "prune"); !strings.Contains(out, "No tasks") {
+		t.Errorf("prune without tasks:\n%s", out)
+	}
+	mustRun(t, "worktree", "add", "done")
+	mustRun(t, "worktree", "add", "fresh", "-p", "acme-web")
+	for _, name := range []string{"acme-api", "acme-web"} {
+		wt := filepath.Join(team, workspace.WorktreesDir, "done", name)
+		testutil.WriteFile(t, wt, "done.txt", "x")
+		testutil.Git(t, wt, "add", "-A")
+		testutil.Git(t, wt, "commit", "-q", "-m", "done")
+		testutil.Git(t, filepath.Join(home, "code", name), "merge", "-q", "--no-ff", "-m", "merge", "done")
+	}
+
+	out, _ := mustRun(t, "worktree", "list")
+	if !hasRow(out, "done", "acme-api", "done", "0", "yes", "(main)") || !hasRow(out, "fresh", "acme-web", "fresh", "0", "no", "commits") {
+		t.Errorf("list:\n%s", out)
+	}
+	if out, _ := mustRun(t, "worktree", "list", "--into", "nope"); !hasRow(out, "done", "acme-api", "done", "0", "?", "(no", "nope)") {
+		t.Errorf("list --into nope:\n%s", out)
+	}
+
+	out, _ = mustRun(t, "worktree", "prune", "--dry-run")
+	for _, want := range []string{"Would remove done\n", "Kept fresh: acme-web: no commits on fresh yet\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dry run lacks %q:\n%s", want, out)
+		}
+	}
+	if !exists(filepath.Join(team, workspace.WorktreesDir, "done")) {
+		t.Fatal("dry run removed the task")
+	}
+
+	out, _ = mustRun(t, "worktree", "prune")
+	if !strings.Contains(out, "Removed done (branches kept)") || exists(filepath.Join(team, workspace.WorktreesDir, "done")) {
+		t.Errorf("prune:\n%s", out)
+	}
+	if out, _ = mustRun(t, "worktree", "prune"); !strings.Contains(out, "No merged tasks to remove.") {
+		t.Errorf("second prune:\n%s", out)
 	}
 }
 

@@ -21,7 +21,7 @@ func (a *app) worktreeCmd() *cobra.Command {
 			"worktree per project, all on the task's branch. Each task gets its own CLAUDE.local.md\n" +
 			"and .code-workspace, so several tasks can run side by side in separate agent sessions.",
 	}
-	cmd.AddCommand(a.worktreeAddCmd(), a.worktreeListCmd(), a.worktreeRemoveCmd())
+	cmd.AddCommand(a.worktreeAddCmd(), a.worktreeListCmd(), a.worktreeRemoveCmd(), a.worktreePruneCmd())
 	return cmd
 }
 
@@ -48,11 +48,15 @@ func (a *app) worktreeAddCmd() *cobra.Command {
 }
 
 func (a *app) worktreeListCmd() *cobra.Command {
-	var dir string
+	var dir, into string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List tasks with each worktree's branch and uncommitted changes",
-		Args:  cobra.NoArgs,
+		Short: "List tasks with each worktree's branch, uncommitted changes and merge state",
+		Long: "Lists each task's worktrees. MERGED says whether the branch is merged into the\n" +
+			"default branch (" + intoHelp + "): yes, no,\n" +
+			"\"no commits\" for a branch with nothing on it yet, or ? when git cannot tell.\n" +
+			"Squash and rebase merges show as no. Nothing is fetched.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, _, err := openWorkspace(cmd, dir)
 			if err != nil {
@@ -62,11 +66,12 @@ func (a *app) worktreeListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printTasks(cmd, tasks)
+			printTasks(cmd, tasks, into)
 			return nil
 		},
 	}
 	dirFlag(cmd, &dir)
+	intoFlag(cmd, &into)
 	return cmd
 }
 
@@ -97,6 +102,65 @@ func (a *app) worktreeRemoveCmd() *cobra.Command {
 	dirFlag(cmd, &dir)
 	cmd.Flags().BoolVar(&force, "force", false, "discard uncommitted changes, detached commits and other files in the task folder (never other git repositories)")
 	return cmd
+}
+
+const intoHelp = "the branch origin/HEAD names, or main or master, local or on origin"
+
+func intoFlag(cmd *cobra.Command, into *string) {
+	cmd.Flags().StringVar(into, "into", "", "branch to check merges against, e.g. origin/develop (default: "+intoHelp+")")
+}
+
+func (a *app) worktreePruneCmd() *cobra.Command {
+	var dir, into string
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "prune",
+		Short: "Remove the tasks whose branches are all merged (branches are kept)",
+		Long: "Removes every task whose worktrees are all on branches merged into the default\n" +
+			"branch (" + intoHelp + ", or --into)\n" +
+			"and that `rbo worktree remove` would take without --force. Other tasks are kept\n" +
+			"and the reason is printed. Squash and rebase merges are not detected; remove those\n" +
+			"tasks with `rbo worktree remove`. Nothing is fetched: run git fetch first to see\n" +
+			"merges made on the remote.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, _, err := openWorkspace(cmd, dir)
+			if err != nil {
+				return err
+			}
+			results, err := worktree.Prune(root, into, dryRun)
+			printPrune(cmd, results, dryRun)
+			return err
+		},
+	}
+	dirFlag(cmd, &dir)
+	intoFlag(cmd, &into)
+	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "show what would be removed without removing anything")
+	return cmd
+}
+
+func printPrune(cmd *cobra.Command, results []worktree.PruneResult, dryRun bool) {
+	out := cmd.OutOrStdout()
+	if len(results) == 0 {
+		fmt.Fprintln(out, "No tasks; create one with `rbo worktree add <task>`.")
+		return
+	}
+	removed := 0
+	for _, r := range results {
+		switch {
+		case r.Removed && dryRun:
+			fmt.Fprintf(out, "Would remove %s\n", r.Task)
+		case r.Removed:
+			fmt.Fprintf(out, "Removed %s (branches kept)\n", r.Task)
+		default:
+			fmt.Fprintf(out, "Kept %s: %s\n", r.Task, strings.Join(r.Reasons, "; "))
+			continue
+		}
+		removed++
+	}
+	if removed == 0 {
+		fmt.Fprintln(out, "No merged tasks to remove.")
+	}
 }
 
 func (a *app) runWorktreeAdd(cmd *cobra.Command, dir, task string, opts worktree.Options) error {
@@ -150,17 +214,17 @@ func (a *app) runWorktreeAdd(cmd *cobra.Command, dir, task string, opts worktree
 	return nil
 }
 
-func printTasks(cmd *cobra.Command, tasks []worktree.Task) {
+func printTasks(cmd *cobra.Command, tasks []worktree.Task, into string) {
 	out := cmd.OutOrStdout()
 	if len(tasks) == 0 {
 		fmt.Fprintln(out, "No tasks; create one with `rbo worktree add <task>`.")
 		return
 	}
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "TASK\tPROJECT\tBRANCH\tCHANGES\tNOTE")
+	fmt.Fprintln(tw, "TASK\tPROJECT\tBRANCH\tCHANGES\tMERGED\tNOTE")
 	for _, t := range tasks {
 		if len(t.Checkouts) == 0 {
-			fmt.Fprintf(tw, "%s\t-\t-\t-\t\n", t.Name)
+			fmt.Fprintf(tw, "%s\t-\t-\t-\t-\t\n", t.Name)
 			continue
 		}
 		for _, c := range t.Checkouts {
@@ -168,10 +232,23 @@ func printTasks(cmd *cobra.Command, tasks []worktree.Task) {
 			if c.Detached {
 				branch = "(detached)"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", t.Name, c.Name, branch, c.Changes, checkoutNote(c))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", t.Name, c.Name, branch, c.Changes, mergedCell(c, into), checkoutNote(c))
 		}
 	}
 	tw.Flush()
+}
+
+// mergedCell shows the merge state, with the target when merged and the
+// reason when unknown.
+func mergedCell(c worktree.Checkout, into string) string {
+	m := worktree.MergeStatus(c, into)
+	switch m.State {
+	case worktree.Merged:
+		return "yes (" + m.Into + ")"
+	case worktree.MergeUnknown:
+		return "? (" + m.Note + ")"
+	}
+	return m.State.String()
 }
 
 func checkoutNote(c worktree.Checkout) string {

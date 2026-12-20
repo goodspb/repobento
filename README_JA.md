@@ -127,8 +127,9 @@ api = "~/forks/vocab-api"
 rbo worktree add feat-refund              # 全プロジェクトの worktree を新しいブランチ feat-refund で作成
 rbo worktree add fix-login -p acme-web    # acme-web だけ worktree を作成。他は読み取り専用の参照
 cd .worktrees/feat-refund && claude       # タスクごとに 1 つのエージェントセッション
-rbo worktree list                         # 各 worktree のブランチと未コミットの変更
+rbo worktree list                         # 各 worktree のブランチ、未コミットの変更、マージ状態
 rbo worktree remove feat-refund           # ブランチは残る
+rbo worktree prune                        # ブランチがすべてマージ済みのタスクを削除
 ```
 
 ```
@@ -145,6 +146,7 @@ rbo worktree remove feat-refund           # ブランチは残る
 - **速く、軽い。** worktree は各リポジトリのオブジェクトを共有するので、大きなプロジェクトでもタスクの作成は数秒で、ディスクもほとんど使いません。
 - **ブランチ。** 元のリポジトリ（メインチェックアウト）はブランチを切り替えません。git は 1 つのブランチを 1 か所でしかチェックアウトできないため、各 worktree には専用のブランチが必要です。新しいブランチは各メインチェックアウトの `HEAD` から作成します。`--base origin/main` で起点を、`--branch` で名前を変えられます。既存のブランチはそのままチェックアウトします。fetch はしません。
 - **エージェントのコンテキスト。** タスクの `CLAUDE.local.md`、`AGENTS.md`、`GEMINI.md` はそのタスクの worktree を一覧にし、メインチェックアウトではなくそこで作業するようエージェントに指示します。タスクフォルダで起動した Claude Code、Codex、Gemini CLI は、親ディレクトリにあるワークスペースの指示も読み込みます。
+- **マージ後の片付け。** `rbo worktree list` は各ブランチがデフォルトブランチ（`origin/HEAD` が指すブランチ、または `main` か `master`。ローカルでも `origin` 上でも可。`--into` で別のブランチを指定可）にマージ済みかを表示し、`rbo worktree prune` はブランチがすべてマージ済みのタスクを削除します（ブランチは残ります）。まだ何もコミットしていないタスクをマージ済みと見なすことはなく、`--force` なしの `remove` が拒否するタスクも `prune` は残します。squash マージや rebase マージはコミットを書き換えるため検出できません。そうしたタスクは `remove` で削除してください。fetch はしないので、リモートでのマージを反映するには先に `git fetch` を実行してください。`--dry-run` で削除対象を確認できます。
 - **安全。** リポジトリに書き込むのはこのコマンドだけで、`git` コマンドで worktree とブランチを追加します。どれか 1 つのプロジェクトで失敗すると、`add` は作成したものを取り消します。`remove` は何かを削除する前にすべてを確認し、未コミットの変更、detached HEAD 上のコミット、途中の rebase や merge、ロックされた worktree、タスクフォルダに自分で置いたファイルがあると拒否します（`--force` で破棄）。`node_modules` などの無視されたファイルは、`git worktree remove` と同じく worktree と一緒に削除されます。ブランチは決して削除せず、タスク内にある他の git リポジトリも `--force` を付けても削除しません。
 - **インデックスに入らない。** `.worktrees` は隠しディレクトリなので、`rbo scan` がこれらの worktree をインデックスに入れることはありません。
 
@@ -161,8 +163,9 @@ rbo worktree remove feat-refund           # ブランチは残る
 | `rbo status [--json]` | 各プロジェクトの照合結果を表示します。何も書き込みません。 |
 | `rbo clean` | `sync` が書き出したものをすべて削除します。マニフェストと指示ファイルは残ります。 |
 | `rbo worktree add <task> [-p NAME]... [--branch B] [--base REF]` | `.worktrees/<task>` を作成し、各プロジェクト（または `-p` で指定したプロジェクト）の git worktree をタスクのブランチで作り、タスクのローカルファイルを書き出します。 |
-| `rbo worktree list` | タスクを一覧表示し、各 worktree のブランチと未コミットの変更数を示します。 |
+| `rbo worktree list [--into REF]` | タスクを一覧表示し、各 worktree のブランチ、未コミットの変更数、ブランチがマージ済みかを示します。 |
 | `rbo worktree remove <task> [--force]` | タスクの worktree とフォルダを削除します。ブランチは残ります。 |
+| `rbo worktree prune [--into REF] [--dry-run]` | ブランチがすべてマージ済みで、`--force` なしの `remove` で削除できるタスクを削除します。ブランチは残ります。 |
 | `rbo setup` | `~` 以下でリポジトリを含むフォルダを探し、どれをスキャンするか選ばせます。`--root DIR`（複数指定可）と `--yes` で対話を省略できます。再実行しても `exclude`、`output`、`overrides` の設定は保持され、以前のファイルは `config.toml.bak` として保存されます。 |
 | `rbo scan [dir...]` | 指定したディレクトリ（省略時は設定済みのルート）をスキャンし、インデックスを書き出します。フラグ：`--max-depth N`、`-o/--output PATH`。 |
 | `rbo refresh` | 引数なしの `rbo scan` と同じです。 |

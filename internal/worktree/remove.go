@@ -48,31 +48,33 @@ func Remove(root, task string, force bool) ([]Checkout, error) {
 
 // checkRemovable returns an error listing every reason not to remove.
 func checkRemovable(c taskContents, force bool) error {
-	var repos, blockers []string
+	repos, blockers := removeBlockers(c)
+	if len(repos) > 0 {
+		return fmt.Errorf("the task holds git repositories that are not its worktrees: %s; move them out of the task folder, then run remove again",
+			strings.Join(repos, ", "))
+	}
+	if force || len(blockers) == 0 {
+		return nil
+	}
+	return errors.New("not removed:\n  " + strings.Join(blockers, "\n  ") +
+		"\ncommit or move your work, or pass --force to discard it (branches are kept either way)")
+}
+
+// removeBlockers lists the git repositories in the task that are not its
+// worktrees, which nothing removes, and what removing without force would
+// lose.
+func removeBlockers(c taskContents) (repos, blockers []string) {
 	repos = append(repos, c.repos...)
 	for _, wt := range c.worktrees {
 		for _, n := range wt.Nested {
 			repos = append(repos, filepath.Join(wt.Name, n))
 		}
-	}
-	if len(repos) > 0 {
-		return fmt.Errorf("the task holds git repositories that are not its worktrees: %s; move them out of the task folder, then run remove again",
-			strings.Join(repos, ", "))
-	}
-	if force {
-		return nil
-	}
-	for _, wt := range c.worktrees {
 		blockers = append(blockers, reasons(wt)...)
 	}
 	if len(c.foreign) > 0 {
 		blockers = append(blockers, "files not written by repobento: "+strings.Join(c.foreign, ", "))
 	}
-	if len(blockers) > 0 {
-		return errors.New("not removed:\n  " + strings.Join(blockers, "\n  ") +
-			"\ncommit or move your work, or pass --force to discard it (branches are kept either way)")
-	}
-	return nil
+	return repos, blockers
 }
 
 // reasons lists what would be lost by removing wt.
